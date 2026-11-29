@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ANSWERED_IN_QUESTION_WINDOW, type DecisionInput, composeAnswer, openReports, readAnswer } from "../shared/model";
+import { ANSWERED_IN_QUESTION_WINDOW, type DecisionInput, composeAnswer, openReports, readAnswer, reportSchema } from "../shared/model";
 import { Actions, answerFromQuestion } from "../server/actions";
 import { agentInstructions, decisionTools, handOverDecisions, parentOf, recordDecision, relativeTo, saveReport, saveSuggestion, saveTodo, shouldStop } from "../server/agent-tools";
 import { outputLanguage } from "../shared/settings";
@@ -467,12 +467,16 @@ test("tool calls lost to a plugin restart are recorded at the end of the turn, o
   const entries = [
     lost("c1", "mcp__paseo__record_decision", { ...base, kind: "api", decision: "page and limit" }),
     lost("c2", "mcp__paseo__add_followup", { text: "cursor pagination later" }),
+    lost("c4", "mcp__paseo__report_work", { status: "done", title: "Paging added", summary: "Added page and limit", evidence: [{ basis: "verified", text: "npm test passed" }] }),
+    // title 을 받기 전 도구 정의로 나간 호출도 되살린다.
+    lost("c5", "mcp__paseo__report_work", { status: "done", summary: "Old report", evidence: [{ basis: "verified", text: "npm test passed" }] }),
     { item: { type: "tool_call", callId: "c3", name: "mcp__paseo__record_decision", status: "failed", error: { content: "validation failed" }, detail: { input: base } } },
   ];
   const paseo = { agents: { ref: () => ({ timeline: { refetch: async () => ({ entries }) } }) } } as unknown as PaseoApi;
-  assert.equal(await replayLostCalls(paseo, store, "a1", where), 2);
+  assert.equal(await replayLostCalls(paseo, store, "a1", where), 4);
   assert.equal(await replayLostCalls(paseo, store, "a1", where), 0);
   const state = await store.read();
+  assert.deepEqual(state.reports.map((item) => [item.title, item.summary, item.callId]), [["Paging added", "Added page and limit", "c4"], [null, "Old report", "c5"]]);
   assert.deepEqual(state.decisions.map((item) => [item.decision, item.status, item.callId]), [["page and limit", "waiting", "c1"]]);
   assert.deepEqual(state.requests.map((item) => [item.text, item.status, item.callId]), [["cursor pagination later", "suggested", "c2"]]);
 });
@@ -777,10 +781,11 @@ test("factual answers go out only inside a digest the person requested, once per
 test("reports: verified ones close, needsPerson ones stay for the person, and the person can close them", async () => {
   const { store, deps, review, call, run } = await boardSetup([{ id: "a1", workspaceId: "w1" }]);
   const evidence = [{ basis: "verified" as const, text: "npm test passed" }];
-  const r1 = await saveReport(store, "a1", where, { status: "done", summary: "Added endpoints", evidence, files: ["/repo/src/a.ts"] });
-  const r2 = await saveReport(store, "a1", where, { status: "blocked", summary: "Need API key", evidence, files: [] });
+  const r1 = await saveReport(store, "a1", where, { status: "done", title: "Endpoints added", summary: "Added endpoints", evidence, files: ["/repo/src/a.ts"] });
+  const r2 = await saveReport(store, "a1", where, { status: "blocked", title: "Blocked on API key", summary: "Need API key", evidence, files: [] });
   assert.deepEqual(r1!.files, ["src/a.ts"]);
-  assert.equal(((await call(review, {})) as unknown[]).length, 2);
+  const listed = (await call(review, {})) as { title: string | null }[];
+  assert.deepEqual(listed.map((item) => item.title), ["Endpoints added", "Blocked on API key"]);
   await run(review, { reportId: r1!.id, verdict: "verified", note: "tests shown" });
   await run(review, { reportId: r2!.id, verdict: "needsPerson", note: "blocked" });
   const state = await store.read();
@@ -788,6 +793,11 @@ test("reports: verified ones close, needsPerson ones stay for the person, and th
   assert.equal(((await call(review, {})) as unknown[]).length, 0);
   await new Actions(store, deps.outbox).closeReport(r2!.id);
   assert.equal(openReports(await store.read()).length, 0);
+});
+
+test("reports saved before titles existed still load, with no title", () => {
+  const old = { status: "done", summary: "Added endpoints", evidence: [{ basis: "verified", text: "npm test passed" }], files: [], id: "w1", agentId: "a1", workspaceId: "w1", projectId: null, at: "t", review: null, closed: false, callId: null };
+  assert.equal(reportSchema.parse(old).title, null);
 });
 
 test("replying to a judgment sends the person's text as is and drops the card", async () => {
@@ -1004,7 +1014,7 @@ test("sub-agents started by another agent do not record decisions, follow-ups or
   const tools = decisionTools(store, { locate: async () => where });
   const ctx = { agent: { id: "sub", workspaceId: "w1", parentAgentId: "parent" }, paseo: {} as PaseoApi, signal: new AbortController().signal } as never;
   for (const tool of tools) {
-    const input = tool.name === "record_decision" ? { ...base, kind: "ux" } : tool.name === "add_followup" ? { text: "later" } : { status: "done", summary: "s", evidence: [{ basis: "verified", text: "e" }] };
+    const input = tool.name === "record_decision" ? { ...base, kind: "ux" } : tool.name === "add_followup" ? { text: "later" } : { status: "done", title: "t", summary: "s", evidence: [{ basis: "verified", text: "e" }] };
     const result = await tool.execute(input, ctx);
     assert.equal(result.isError, true, tool.name);
     assert.match(result.text ?? "", /started by another agent/);

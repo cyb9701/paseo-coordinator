@@ -316,7 +316,7 @@ export function coordinatorTools(deps: CoordinatorDeps) {
             waiting: state.decisions.filter((item) => item.agentId === agentId && item.status === "waiting").length,
             unreviewed: state.decisions.filter((item) => item.agentId === agentId && item.status === "unreviewed").length,
           },
-          openReports: state.reports.filter((item) => item.agentId === agentId && !item.closed).map(({ id, status: reportStatus, summary, at }) => ({ id, status: reportStatus, summary, at })),
+          openReports: state.reports.filter((item) => item.agentId === agentId && !item.closed).map(({ id, status: reportStatus, title, summary, at }) => ({ id, status: reportStatus, title, summary, at })),
         }),
       };
     },
@@ -390,7 +390,7 @@ export function coordinatorTools(deps: CoordinatorDeps) {
       if (!input.reportId) {
         const open = state.reports
           .filter((item) => !item.closed && !item.review)
-          .map(({ id, agentId, workspaceId, status, summary, evidence, files, at }) => ({ id, agentId, workspaceId, status, summary, evidence, files, at }));
+          .map(({ id, agentId, workspaceId, status, title, summary, evidence, files, at }) => ({ id, agentId, workspaceId, status, title, summary, evidence, files, at }));
         return { text: JSON.stringify(open) };
       }
       if (!input.verdict) throw new Error("Give a verdict: verified or needsPerson.");

@@ -233,7 +233,8 @@ export function ReviewJudgmentCard({ judgment, ctx }: { judgment: Judgment; ctx:
 
 /**
  * 에이전트가 report_work 로 남긴 보고. 코디네이터가 확인하지 못했거나(needsPerson) 아직 확인하지 않은 보고만 여기에 남는다.
- * 확인된 보고는 코디네이터가 닫는다. 제목이 보고 내용이고, 코디네이터의 메모는 그 아래 한 줄이다.
+ * 확인된 보고는 코디네이터가 닫는다. 제목은 에이전트가 쓴 한 줄 결과이고 보고 내용은 그 아래 본문이다. 제목 없이 남은 예전 보고는
+ * 보고 내용을 제목으로 쓰고 본문을 두지 않는다. 코디네이터의 메모는 본문 아래 한 줄이다.
  */
 export function ReportCard({ report, ctx }: { report: Report; ctx: ViewContext }) {
   const closeCall = useRpc(reportCloseRpc);
@@ -245,14 +246,20 @@ export function ReportCard({ report, ctx }: { report: Report; ctx: ViewContext }
     : review.note
       ? ctx.t("report.needsPerson", { note: review.note })
       : ctx.t("report.needsPersonNoNote");
+  const body = report.title ? breakSentences(report.summary) : null;
   return (
     <InboxCard
-      head={agentHead("report", report.summary, agent, {
+      head={agentHead("report", report.title ?? report.summary, agent, {
         badges: reportBadges(report),
         color: report.status === "blocked" ? ctx.theme.colors.statusDanger : undefined,
       })}
       ctx={ctx}
     >
+      {body ? (
+        <ExpandableText text={body} lines={3} ctx={ctx} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }}>
+          {body}
+        </ExpandableText>
+      ) : null}
       <Text selectable style={{ color: review ? ctx.theme.colors.statusWarning : ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
         {breakSentences(verdict)}
       </Text>

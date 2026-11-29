@@ -188,12 +188,19 @@ export const REPORT_STATUSES = ["done", "blocked"] as const;
 
 export const reportInputSchema = z.object({
   status: z.enum(REPORT_STATUSES),
+  /**
+   * 카드 제목으로 쓰는 한 줄. 에이전트는 summary 를 수백 자로 쓰고, 그것을 제목에 두면 카드마다 굵은 글씨 문단이 되어 무엇이 끝났는지
+   * 훑을 수 없었다. 제목과 본문을 나눠 받는다.
+   */
+  title: text(100),
   summary: text(1500),
   evidence: z.array(evidenceSchema).min(1).max(10),
   files: z.array(text(500)).max(60).default([]),
 });
 
 export const reportSchema = reportInputSchema.extend({
+  /** title 을 받기 전에 남은 보고에는 없다. 그런 보고는 summary 를 제목으로 보인다. */
+  title: z.string().nullable().default(null),
   id: z.string(),
   agentId: z.string(),
   workspaceId: z.string(),

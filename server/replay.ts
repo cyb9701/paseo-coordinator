@@ -1,4 +1,4 @@
-import { ANSWERED_IN_CONVERSATION, decisionInputSchema, reportInputSchema, todoInputSchema } from "../shared/model";
+import { ANSWERED_IN_CONVERSATION, decisionInputSchema, reportInputSchema, reportSchema, todoInputSchema } from "../shared/model";
 import { ADD_FOLLOWUP_TOOL, RECORD_DECISION_TOOL, REPORT_WORK_TOOL, REQUEST_ACTION_TOOL, isPluginTool, recordDecision, saveReport, saveSuggestion, saveTodo } from "./agent-tools";
 import type { PaseoApi } from "./paseo-api";
 import type { StateStore } from "./store";
@@ -46,7 +46,8 @@ export async function replayLostCalls(
       if (typeof text !== "string" || !text.trim()) continue;
       if (!(await saveSuggestion(store, agentId, where, text.trim(), item.callId))) continue;
     } else if (isPluginTool(item.name, REPORT_WORK_TOOL)) {
-      const input = reportInputSchema.safeParse(toolInput(item));
+      // 잃은 호출은 title 을 받기 전 도구 정의로 나갔을 수 있다. 제목이 없어도 보고는 되살린다.
+      const input = reportInputSchema.extend({ title: reportSchema.shape.title }).safeParse(toolInput(item));
       if (!input.success) continue;
       if (!(await saveReport(store, agentId, where, input.data, item.callId))) continue;
     } else if (isPluginTool(item.name, REQUEST_ACTION_TOOL)) {

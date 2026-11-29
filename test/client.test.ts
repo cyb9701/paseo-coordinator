@@ -262,7 +262,7 @@ test("badge and inbox: coordinator questions count once per agent, reviews and r
     check: kind === "review" ? "Open the PR" : null,
     options: [],
   });
-  const report = { id: "w1r", agentId: "a5", workspaceId: "w1", projectId: "p1", at: "t", status: "done" as const, summary: "s", evidence: [], files: [], review: null, closed: false, callId: null };
+  const report = { id: "w1r", agentId: "a5", workspaceId: "w1", projectId: "p1", at: "t", status: "done" as const, title: null, summary: "s", evidence: [], files: [], review: null, closed: false, callId: null };
   const state = stateWith({
     decisions: [decision({ agentId: "a1", status: "waiting" })],
     judgments: [judgment("a1", "question"), judgment("a2", "question"), judgment("a3", "question"), judgment("a4", "review"), judgment("a6", "idle")],
@@ -279,7 +279,7 @@ test("badge and inbox: coordinator questions count once per agent, reviews and r
 test("sub-agent decisions, judgments, reports and tasks stay out of the inbox and the badge", () => {
   const sub = decision({ agentId: "sub", status: "waiting" });
   const own = decision({ agentId: "parent", status: "waiting" });
-  const report = { id: "r1", agentId: "sub", workspaceId: "w1", projectId: "p1", at: "t", status: "done" as const, summary: "s", evidence: [], files: [], review: null, closed: false, callId: null };
+  const report = { id: "r1", agentId: "sub", workspaceId: "w1", projectId: "p1", at: "t", status: "done" as const, title: null, summary: "s", evidence: [], files: [], review: null, closed: false, callId: null };
   const state = stateWith({ decisions: [sub, own], reports: [report] });
   const shown = forPerson(state, new Set(["sub"]));
   assert.deepEqual(inboxGroups(shown).stopped.map(([agentId]) => agentId), ["parent"]);
@@ -359,7 +359,7 @@ test("risk badges: assumption, hard or impossible to undo, summary cautions, blo
   const summary = { id: "s1", agentId: "a1", workspaceId: "w1", trigger: "decision" as const, decisionIds: [], status: "done" as const, at: "now", result: { before: "b", ask: "a", after: [], watchOut: ["overlap", "assumption"] }, error: null };
   assert.deepEqual(summaryBadges(summary), [{ key: "watchOut", tone: "warning", count: 2 }]);
   assert.deepEqual(summaryBadges({ ...summary, status: "running" }), []);
-  const report = { id: "r1", agentId: "a1", workspaceId: "w1", projectId: "p1", at: "now", status: "done" as const, summary: "s", evidence: [{ basis: "verified" as const, text: "t" }], files: [], review: null, closed: false, callId: null };
+  const report = { id: "r1", agentId: "a1", workspaceId: "w1", projectId: "p1", at: "now", status: "done" as const, title: null, summary: "s", evidence: [{ basis: "verified" as const, text: "t" }], files: [], review: null, closed: false, callId: null };
   assert.deepEqual(reportBadges(report), []);
   assert.deepEqual(reportBadges({ ...report, status: "blocked", review: { verdict: "needsPerson", note: null, at: "now" } }).map((item) => item.key), ["blocked", "unverified"]);
 });

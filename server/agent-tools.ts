@@ -61,7 +61,7 @@ When you notice work outside this request that should be done later, or the user
 
 When the user has to do something themselves that you cannot do (run a command that needs their credentials or machine, set a secret or setting, ask a vendor for an account or information, change something in an external console), call ${REQUEST_ACTION_TOOL} once per thing: a one-line title, what to do, where and why, and the exact command when there is one. Say it in your message as well. Do not wait for it: go on with what you can do. You will get a message when the user marks it done.
 
-When you finish what the user asked, or cannot go further without them, call ${REPORT_WORK_TOOL} once before you end your turn: status "done" or "blocked", what you did or what blocks you, and the evidence (tests and commands you ran with their results, files you checked). Mark evidence "verified" only if you checked it. The coordinator compares the report with this conversation, so report only what happened.
+When you finish what the user asked, or cannot go further without them, call ${REPORT_WORK_TOOL} once before you end your turn: status "done" or "blocked", a one-line title of the outcome, what you did or what blocks you, and the evidence (tests and commands you ran with their results, files you checked). Mark evidence "verified" only if you checked it. The coordinator compares the report with this conversation, so report only what happened.
 
 Do not merge pull requests unless the user explicitly asks for it in this conversation.`;
 
@@ -167,7 +167,7 @@ export function decisionTools(store: StateStore, context: DecisionContext) {
     name: REPORT_WORK_TOOL,
     title: "Report your work",
     description:
-      "Report once when you finish the user's request or cannot go further without them: status done or blocked, a summary of what you did or what blocks you, and the evidence (verified or assumption). The coordinator checks the report against this conversation and shows it to the user.",
+      "Report once when you finish the user's request or cannot go further without them: status done or blocked, a one-line title of the outcome, a summary of what you did or what blocks you, and the evidence (verified or assumption). The coordinator checks the report against this conversation and shows it to the user.",
     input: reportInputSchema,
     execute: async (input, { agent, paseo }) => {
       if (agent.parentAgentId) return { text: SUBAGENT_SKIP, isError: true };
@@ -273,7 +273,7 @@ export async function saveReport(
   store: StateStore,
   agentId: string,
   where: Where,
-  input: z.output<typeof reportInputSchema>,
+  input: Pick<Report, "status" | "title" | "summary" | "evidence" | "files">,
   callId: string | null = null,
 ): Promise<Report | null> {
   const files = [...new Set(input.files.map((file) => relativeTo(where.cwd, file)))];
