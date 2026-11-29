@@ -27,7 +27,7 @@ You start an agent in a watched project and give it work
 
 Work outside the request goes to the request list as a suggestion through `add_followup` instead of being done now. Something only you can do (run a command, set a secret, ask a vendor for an account) becomes a task card through `request_action`, with the exact command; the agent goes on, and pressing "Done" tells it.
 
-Sub-agents (agents started by another agent) are not tracked. The agent that started them handles their questions and decisions; only that agent's own decisions and questions reach your inbox. When an agent finishes or gets blocked it reports once through `report_work`, with its evidence.
+Sub-agents (agents started by another agent) are not tracked. The agent that started them handles their questions and decisions; only that agent's own decisions and questions reach your inbox. When an agent finishes or gets blocked it reports once through `report_work`, with a one-line title, what it did and its evidence.
 
 ### Question finder
 
@@ -54,7 +54,7 @@ While it works the button reads "Digest running…" and another request is refus
 
 **Inbox.** The coordinator sits at the top: request a digest, message it, open it, and see the factual answers it gave. "Needs my decision" holds stopped decisions (one card per agent), permission requests, questions, errors and the sessions the question finder or the coordinator found waiting on you.
 
-Every card has the same head: project › workspace and agent pinned to its top line with the waiting time on the right (amber after 30 minutes), then, in bold, what to decide (the to-do, question, command to allow or error), with risk badges under it. An icon tells the kind apart without reading a label: ◆ decision, ⌘ permission, ? question, ! error, ✓ report, ◇ to review, ☐ your task. Badges flag what deserves a slower read: an assumption, hard or impossible to undo, cautions from the summary, a command that deletes, a blocked report, a report the coordinator could not confirm. A card without badges is safe to move through quickly. Only the deciding buttons are full size; ask first, open agent and the rest are small. Within each section the card that has waited longest comes first, whatever its kind.
+Every card has the same head: project › workspace pinned to its top line with the waiting time on the right (amber after 30 minutes), then a label for the kind in its own color (decision, request, question, error, report, to review, your task), then, in bold, what to decide (the to-do, question, command to allow or error), with risk badges under it. The agent's name is left out: session titles are often the whole first prompt and pushed the place onto two lines. Badges flag what deserves a slower read: an assumption, hard or impossible to undo, cautions from the summary, a command that deletes, a blocked report, a report the coordinator could not confirm. A card without badges is safe to move through quickly. All buttons are the same size; the deciding one stands out by its accent background, and ask first, open agent and the rest have none. Within each section the card that has waited longest comes first, whatever its kind.
 
 A stopped-decision card stays folded as "The agent is still recording decisions" until the agent ends its turn or opens a question window. An agent that hits a stop records its other decisions first and asks once at the end, so an open card would grow, change its title and swap its chips for the question window while you read it. "Show now" opens it early. Once open, it stays open even when "Ask first" sets the agent working again. The folded card still counts in the badge.
 
@@ -68,11 +68,11 @@ An open stopped-decision card stays short:
 
 If the agent asks with a question tool such as AskUserQuestion, its options take the place of the chips and the answer is recorded on the decisions. A permission card shows the command itself and marks commands that delete or overwrite (`rm`, `git reset --hard`, `git push --force`, `DROP TABLE` and more). An error card is titled by the summary or the error's first line, keeps the raw error folded, and with the instruction box left empty tells the agent to continue (and to stop and say what failed if the same error comes back).
 
-"To review" lists your tasks (title, details and the command to run; "Done" with an optional note closes it and tells the agent when it is idle, "Dismiss" closes it silently; tasks the question finder found say so), results the question finder or the coordinator says to check, work reports it could not confirm, and, per workspace, the decisions agents made and kept going with, one line each. The sidebar badge counts only what waits on you. Permission requests, questions and errors come from every agent on the host; decisions, summaries and pull request state cover the watched projects.
+"To review" lists your tasks (title, details and the command to run; "Done" with an optional note closes it and tells the agent when it is idle, "Dismiss" closes it silently; tasks the question finder found say so), results the question finder or the coordinator says to check, work reports it could not confirm (the agent's one-line title, with the report below it), and, per workspace, the decisions agents made and kept going with, one line each. The sidebar badge counts only what waits on you. Permission requests, questions and errors come from every agent on the host; decisions, summaries and pull request state cover the watched projects.
 
 <p>
-  <img src="assets/inbox.png" alt="Inbox: a short card for an agent that stopped on decisions, each a title, the proposal, an assumption warning and alternative chips, with Go ahead as proposed and Ask first" width="49%">
-  <img src="assets/review.png" alt="Decisions to review, one line each with status, kind, title, assumption mark and file count, and Looks right, Revert and Redo differently" width="49%">
+  <img src="assets/inbox.png" alt="Inbox: a card for an agent that stopped on decisions, with project › workspace, a Decision label and what to decide, then each decision as a title, the proposal, an assumption warning and alternative chips, with Go ahead as proposed and Ask first" width="49%">
+  <img src="assets/review.png" alt="To review: decisions an agent made and kept going with, one line each with Looks right, Revert and Redo differently; a work report with its one-line title and the report below; a task for you with the command to run and Done" width="49%">
 </p>
 
 **Progress.** A table of every agent on the host. Each row is a workspace; the columns say how much it waits on you: needs my decision, to review, working, waiting. Each cell holds agent cards with the state, the last reply and the agent's decisions waiting or to review. Rows that wait on you come first. Rows of watched projects also show pull request state, decisions waiting and to review, changed files no decision covers (once the workspace has recorded decisions) and files another workspace also changed.
@@ -86,8 +86,8 @@ If the agent asks with a question tool such as AskUserQuestion, its options take
 **Settings.** Projects to watch, context summaries on or off with their model and effort, the coordinator model and effort (also used by the question finder), the language of summaries and the coordinator, text size.
 
 <p>
-  <img src="assets/requests.png" alt="Requests: a request waiting for a busy agent with Cancel, and an agent's suggestion with Send as a request and Dismiss" width="49%">
-  <img src="assets/settings.png" alt="Settings: context summaries on or off with the model and effort, summary language and text size" width="49%">
+  <img src="assets/requests.png" alt="Requests: an agent's suggestion with Send as a request and Dismiss, and a request already sent to the agent" width="49%">
+  <img src="assets/settings.png" alt="Settings: watched projects, context summaries on or off with the model and effort, the coordinator model, summary and coordinator language, and text size" width="49%">
 </p>
 
 ## Requirements
