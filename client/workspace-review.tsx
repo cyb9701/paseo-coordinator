@@ -8,7 +8,7 @@ import { isOpenPullRequest, pullRequestState, unexplainedFiles } from "./board";
 import { toWorkspaceRef } from "./refs";
 import { DecisionRow, DiffToggle } from "./decision-view";
 import { formatAgo } from "./time";
-import { Chip, CtaButton, ErrorLine, Fold, Muted, TextBox, type ViewContext, SPACE } from "./ui";
+import { Chip, CtaButton, ErrorLine, Fold, Muted, TextBox, type ViewContext, SPACE, lineHeight } from "./ui";
 
 /** PR 상태 한 줄. Paseo 가 워크스페이스에 붙여 준 GitHub 정보를 읽기만 한다. 머지는 사람이 GitHub 이나 Paseo 에서 한다. */
 export function PullRequestLine({ pr, ctx }: { pr: PullRequest; ctx: ViewContext }) {
@@ -40,7 +40,7 @@ export function PullRequestLine({ pr, ctx }: { pr: PullRequest; ctx: ViewContext
  */
 function SentPartView({ part, ctx }: { part: SentPart; ctx: ViewContext }) {
   const body = (text: string) => (
-    <Text selectable numberOfLines={12} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: Math.round(ctx.fonts.body * 1.45) }}>
+    <Text selectable numberOfLines={12} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }}>
       {text}
     </Text>
   );
@@ -117,7 +117,9 @@ type Verdict = "revert" | "undo";
  * 결정 줄의 버튼. 맞음은 그대로 둔다. 되돌리기는 그 결정으로 바뀐 것을 원래대로 돌리라고 보낸다(덧붙일 말은 골라서).
  * 바꿔서 다시는 사람이 쓴 방식으로 다시 하라고 보낸다. 이미 맞음으로 둔 결정도 나중에 되돌리거나 바꿀 수 있다.
  */
-function ReviewActions({ decisions, ctx }: { decisions: readonly Decision[]; ctx: ViewContext }) {
+function ReviewActions({ decisions, ctx, align: wanted }: { decisions: readonly Decision[]; ctx: ViewContext; align?: "start" | "end" }) {
+  // 좁은 화면에서는 버튼이 제목 아래 줄로 내려가므로, 다른 카드의 버튼처럼 왼쪽에서 시작한다.
+  const align = wanted ?? (ctx.compact ? "start" : "end");
   const call = useRpc(reviewDecisionsRpc);
   const review = useMutation({
     mutationFn: (input: { verdict: "approved" | Verdict; text: string | null }) => call({ decisionIds: decisions.map((item) => item.id), ...input }),
@@ -128,8 +130,8 @@ function ReviewActions({ decisions, ctx }: { decisions: readonly Decision[]; ctx
   const many = decisions.length > 1;
   const toggle = (next: Verdict) => setMode((current) => (current === next ? null : next));
   return (
-    <View style={{ gap: SPACE.md, alignItems: "flex-end" }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm, justifyContent: "flex-end" }}>
+    <View style={{ gap: SPACE.md, alignItems: align === "end" ? "flex-end" : "flex-start" }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm, justifyContent: align === "end" ? "flex-end" : "flex-start" }}>
         {approvable ? (
           <CtaButton
             label={many ? ctx.t("review.approveAll", { count: decisions.length }) : ctx.t("review.approve")}
@@ -182,11 +184,14 @@ export function WorkspaceReview({
   decisions,
   status,
   ctx,
+  countShown = false,
 }: {
   workspaceId: string;
   decisions: readonly Decision[];
   status: WorkspaceStatus | null;
   ctx: ViewContext;
+  /** 카드 제목이 확인할 결정 수를 이미 말한다(인박스). 그러면 목록 위의 같은 말은 빼고 '모두 맞음'만 남긴다. */
+  countShown?: boolean;
 }) {
   const [showSettled, setShowSettled] = useState(false);
   const live = decisions.filter((item) => item.status !== "dropped");
@@ -201,14 +206,22 @@ export function WorkspaceReview({
       {waiting.length ? <Muted text={ctx.t("review.waitingInInbox", { count: waiting.length })} ctx={ctx} /> : null}
       {unreviewed.length ? (
         <View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md, paddingBottom: SPACE.sm }}>
-            {sectionTitle(ctx.t("review.unreviewed", { count: unreviewed.length }), ctx.theme.colors.statusWarning)}
-            <View style={{ flex: 1 }} />
-            {unreviewed.length > 1 ? <ReviewActions decisions={unreviewed} ctx={ctx} /> : null}
-          </View>
+          {/* 카드 제목이 수를 말할 때(인박스)는 머리 줄을 빼고 '모두 맞음'을 목록 아래 왼쪽에 둔다. 다른 카드의 주 버튼과 같은 자리다. */}
+          {countShown ? null : (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md, paddingBottom: SPACE.sm }}>
+              {sectionTitle(ctx.t("review.unreviewed", { count: unreviewed.length }), ctx.theme.colors.statusWarning)}
+              <View style={{ flex: 1 }} />
+              {unreviewed.length > 1 ? <ReviewActions decisions={unreviewed} ctx={ctx} /> : null}
+            </View>
+          )}
           {unreviewed.map((decision) => (
             <DecisionRow key={decision.id} decision={decision} showStatus={false} ctx={ctx} actions={<ReviewActions decisions={[decision]} ctx={ctx} />} />
           ))}
+          {countShown && unreviewed.length > 1 ? (
+            <View style={{ paddingTop: SPACE.md }}>
+              <ReviewActions decisions={unreviewed} ctx={ctx} align="start" />
+            </View>
+          ) : null}
         </View>
       ) : null}
       {extra.length ? (

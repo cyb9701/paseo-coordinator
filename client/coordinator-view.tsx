@@ -22,7 +22,7 @@ import { AnswerRow, InboxCard } from "./project-chip";
 import { toAgentRef } from "./refs";
 import { breakSentences } from "./sentences";
 import { formatAgo } from "./time";
-import { CtaButton, ErrorLine, ExpandableText, Fold, InstructionBox, Lines, Muted, RADIUS, SPACE, TextBox, type ViewContext, cardPadding } from "./ui";
+import { CtaButton, ErrorLine, ExpandableText, Fold, InstructionBox, Lines, Muted, RADIUS, SPACE, TextBox, type ViewContext, cardPadding, lineHeight } from "./ui";
 
 /** 카드 머리에 쓸 에이전트. 판정과 보고는 에이전트 id 만 갖고 있어서 이름과 위치를 Paseo 에서 읽는다. */
 function useCardAgent(agentId: string, workspaceId: string, since: string, ctx: ViewContext): CardAgent {
@@ -42,7 +42,7 @@ function FactLine({ fact, ctx }: { fact: FactAnswer; ctx: ViewContext }) {
   return (
     <View style={{ gap: SPACE.xxs }}>
       <Muted text={`${title ?? ctx.t("common.untitledAgent")} · ${formatAgo(fact.at, ctx.now, ctx.t)}`} ctx={ctx} />
-      <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.meta, lineHeight: Math.round(ctx.fonts.meta * 1.45) }}>
+      <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
         {breakSentences(fact.answer)}
       </Text>
     </View>
@@ -93,7 +93,7 @@ export function CoordinatorBar({ ctx }: { ctx: ViewContext }) {
       </View>
       {/* 처음 보는 사람에게만 무엇을 하는지 설명한다. 세션이 생긴 뒤에는 버튼만 남긴다. */}
       {exists ? null : (
-        <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: Math.round(ctx.fonts.meta * 1.45) }}>{ctx.t("coordinator.intro")}</Text>
+        <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>{ctx.t("coordinator.intro")}</Text>
       )}
       {/* 다이제스트만 주 동작이다. 메시지와 세션 열기는 가끔 쓰는 보조 동작이라 작게 둔다. */}
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
@@ -170,7 +170,7 @@ export function QuestionJudgmentCard({ judgment, ctx }: { judgment: Judgment; ct
   return (
     <InboxCard head={agentHead("question", judgment.question ?? ctx.t("judgment.kindQuestion"), agent)} ctx={ctx}>
       {judgment.needsInput ? (
-        <Text selectable style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta, lineHeight: Math.round(ctx.fonts.meta * 1.5) }}>
+        <Text selectable style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
           {`${ctx.t("judgment.needsInput")} ${breakSentences(judgment.needsInput)}`}
         </Text>
       ) : null}
@@ -200,7 +200,7 @@ export function QuestionJudgmentCard({ judgment, ctx }: { judgment: Judgment; ct
           text={breakSentences(judgment.reason)}
           lines={2}
           ctx={ctx}
-          style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: Math.round(ctx.fonts.meta * 1.5) }}
+          style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}
         >
           {`${ctx.t("judgment.reason")} ${breakSentences(judgment.reason)}`}
         </ExpandableText>
@@ -253,16 +253,18 @@ export function ReportCard({ report, ctx }: { report: Report; ctx: ViewContext }
       })}
       ctx={ctx}
     >
-      <Text selectable style={{ color: review ? ctx.theme.colors.statusWarning : ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: Math.round(ctx.fonts.meta * 1.5) }}>
+      <Text selectable style={{ color: review ? ctx.theme.colors.statusWarning : ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
         {breakSentences(verdict)}
       </Text>
-      <View style={{ flexDirection: "row" }}>
-        <CtaButton label={ctx.t("report.close")} tone="primary" disabled={close.isPending || close.isSuccess} theme={ctx.theme} onPress={() => close.mutate()} />
-      </View>
       <ErrorLine error={close.error} ctx={ctx} />
       <Fold
         ctx={ctx}
-        leading={<OpenAgentButton agent={agent} ctx={ctx} />}
+        leading={
+          <>
+            <CtaButton label={ctx.t("report.close")} tone="primary" disabled={close.isPending || close.isSuccess} theme={ctx.theme} onPress={() => close.mutate()} />
+            <OpenAgentButton agent={agent} ctx={ctx} />
+          </>
+        }
         items={[
           {
             label: ctx.t("report.evidence"),

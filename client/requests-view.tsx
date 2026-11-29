@@ -9,7 +9,7 @@ import { toAgentRef, toWorkspaceRef } from "./refs";
 import { isOpenRequest, pickRecipient, requestsByWorkspace } from "./requests";
 import { breakSentences } from "./sentences";
 import { formatAgo } from "./time";
-import { Card, ChoiceBox, CtaButton, ErrorLine, Muted, SectionHeader, TextBox, type ViewContext, SPACE } from "./ui";
+import { Card, ChoiceBox, CtaButton, ErrorLine, Muted, SectionHeader, TextBox, type ViewContext, SPACE, lineHeight } from "./ui";
 
 /** 이 워크스페이스에서 요청을 받을 수 있는 에이전트. 최근에 일한 순서다. 닫힌 세션과 helper 는 뺀다. */
 function useWorkspaceAgents(workspaceId: string, ctx: ViewContext) {
@@ -107,7 +107,7 @@ function RequestRow({ request, ctx }: { request: WorkRequest; ctx: ViewContext }
         <View style={{ flex: 1 }} />
         <Muted text={formatAgo(request.at, ctx.now, ctx.t)} ctx={ctx} />
       </View>
-      <Text selectable numberOfLines={request.status === "sent" ? 2 : undefined} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: Math.round(ctx.fonts.body * 1.45) }}>
+      <Text selectable numberOfLines={request.status === "sent" ? 2 : undefined} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }}>
         {breakSentences(request.text)}
       </Text>
       {request.status === "queued" ? (

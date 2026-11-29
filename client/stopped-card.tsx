@@ -14,7 +14,7 @@ import { toAgentRef } from "./refs";
 import { breakSentences } from "./sentences";
 import { SummaryBlock } from "./summary-view";
 import { formatAgo } from "./time";
-import { CtaButton, ErrorLine, ExpandableText, Fold, InstructionBox, RADIUS, SPACE, TextBox, type ViewContext } from "./ui";
+import { CtaButton, ErrorLine, ExpandableText, Fold, InstructionBox, RADIUS, SPACE, TextBox, type ViewContext, lineHeight } from "./ui";
 
 /** 결정마다 고른 답. null 은 에이전트 제안대로다. */
 type Choices = Record<string, string | null>;
@@ -69,17 +69,18 @@ function StoppedDecision({
     <View style={{ gap: SPACE.sm, paddingLeft: SPACE.lg, borderLeftWidth: 2, borderColor: ctx.theme.colors.border }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: SPACE.md, rowGap: SPACE.xs }}>
         <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, fontWeight: "700" }}>{`#${decision.number}`}</Text>
-        <Text selectable style={{ flexShrink: 1, color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, fontWeight: "600", lineHeight: Math.round(ctx.fonts.body * 1.4) }}>
+        <Text selectable style={{ flexShrink: 1, color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, fontWeight: "600", lineHeight: lineHeight(ctx.fonts.body, "title") }}>
           {decisionTitle(decision)}
         </Text>
         <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{ctx.t(`decisionKinds.${decision.kind}`)}</Text>
         {showBadges ? <Badges badges={decisionBadges([decision])} ctx={ctx} /> : null}
       </View>
-      <ExpandableText text={proposal} lines={2} ctx={ctx} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: Math.round(ctx.fonts.body * 1.5) }}>
+      <ExpandableText text={proposal} lines={2} ctx={ctx} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }}>
         {proposal}
       </ExpandableText>
       {assumed ? (
-        <ExpandableText text={assumed} lines={1} ctx={ctx} style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta, lineHeight: Math.round(ctx.fonts.meta * 1.5) }}>
+        // 가정은 문장마다 줄을 바꿔 두 문장이 흔해서 두 줄까지 보인다. 한 줄로 두면 짧은 가정에도 '더 보기'가 붙었다.
+        <ExpandableText text={assumed} lines={2} ctx={ctx} style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
           {assumed}
         </ExpandableText>
       ) : null}
@@ -159,7 +160,7 @@ export function StoppedCard({ agentId, decisions, ctx }: { agentId: string; deci
         <View style={{ gap: SPACE.md }}>
           <AnswerRow
             ctx={ctx}
-            input={<TextBox value={note} onChange={setNote} placeholder={ctx.t("stopped.notePlaceholder")} ctx={ctx} minHeight={40} />}
+            input={<TextBox value={note} onChange={setNote} placeholder={ctx.t("stopped.notePlaceholder")} ctx={ctx} lines={1} />}
             action={
               <CtaButton
                 label={changed || note.trim() ? ctx.t("stopped.sendAnswer") : ctx.t("stopped.goAhead")}

@@ -5,12 +5,7 @@ import { Pressable, Text, View } from "react-native";
 import { type Decision, decisionTitle, fileDiffRpc, readAnswer } from "../shared/model";
 import { breakSentences } from "./sentences";
 import { formatAgo } from "./time";
-import { Chip, CodeBox, CtaButton, ErrorLine, Muted, Row, type ViewContext, SPACE } from "./ui";
-
-function kindColor(decision: Decision, ctx: ViewContext): string {
-  if (decision.stop) return ctx.theme.colors.statusDanger;
-  return ctx.theme.colors.accent;
-}
+import { Chip, CodeBox, CtaButton, ErrorLine, Muted, Row, type ViewContext, SPACE, lineHeight } from "./ui";
 
 function statusColor(status: Decision["status"], ctx: ViewContext): string {
   switch (status) {
@@ -95,14 +90,14 @@ export function DecisionDetails({ decision, ctx }: { decision: Decision; ctx: Vi
   const assumptions = decision.evidence.filter((item) => item.basis === "assumption");
   const verified = decision.evidence.filter((item) => item.basis === "verified");
   const line = (text: string, color = ctx.theme.colors.foreground) => (
-    <Text selectable style={{ color, fontSize: ctx.fonts.meta, lineHeight: Math.round(ctx.fonts.meta * 1.45) }}>
+    <Text selectable style={{ color, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
       {text}
     </Text>
   );
   return (
     <View style={{ gap: SPACE.md }}>
       <Row label={ctx.t("decision.what")} ctx={ctx}>
-        <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: Math.round(ctx.fonts.body * 1.45) }}>
+        <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }}>
           {breakSentences(decision.decision)}
         </Text>
       </Row>
@@ -158,11 +153,12 @@ export function DecisionRow({ decision, ctx, actions, showStatus = true }: { dec
     <>
       <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{open ? "▾" : "▸"}</Text>
       {showStatus ? <Chip label={ctx.t(`decisionStatus.${decision.status}`)} color={statusColor(decision.status, ctx)} theme={ctx.theme} /> : null}
-      <Chip label={ctx.t(`decisionKinds.${decision.kind}`)} color={kindColor(decision, ctx)} theme={ctx.theme} />
     </>
   );
+  // 종류는 칩 대신 흐린 글로 제목 뒤에 둔다. 칩이 줄마다 제목 앞에 서면 제목보다 먼저 눈에 걸린다. 멈춘 결정 카드와 같은 모양이다.
   const meta = (
     <>
+      <Text style={{ color: decision.stop ? ctx.theme.colors.statusDanger : ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{ctx.t(`decisionKinds.${decision.kind}`)}</Text>
       {assumed ? <Text style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta }}>{ctx.t("decision.assumedShort")}</Text> : null}
       {decision.files.length ? <Muted text={ctx.t("decision.fileCount", { count: decision.files.length })} ctx={ctx} /> : null}
       <Muted text={formatAgo(decision.at, ctx.now, ctx.t)} ctx={ctx} />

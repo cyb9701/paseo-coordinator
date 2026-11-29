@@ -7,7 +7,7 @@ import { lastAssistantText, previewBucket } from "./agent-preview";
 import { type ColumnKey, columnColor, isVisibleAgent, stateColor } from "./agent-state";
 import { useClassifier } from "./pending-store";
 import { formatAgo } from "./time";
-import { CtaButton, type ViewContext, SPACE, RADIUS } from "./ui";
+import { CtaButton, type ViewContext, SPACE, RADIUS, lineHeight } from "./ui";
 
 /** 카드 본문에 보일 마지막 어시스턴트 응답. 사람이 카드만 보고 무슨 일이 있었는지 알 수 있게 한다. */
 function useLastAssistantText(agent: AgentRef, bucket: string | null) {
@@ -145,7 +145,7 @@ export function AgentCard({
         <Text style={{ color, fontSize: ctx.fonts.meta }}>{label}</Text>
       </View>
       {preview.data ? (
-        <Text numberOfLines={2} style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: Math.round(ctx.fonts.meta * 1.45) }}>
+        <Text numberOfLines={2} style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
           {preview.data}
         </Text>
       ) : null}

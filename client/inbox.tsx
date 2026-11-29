@@ -39,7 +39,7 @@ function ReviewCard({ workspaceId, decisions, ctx }: { workspaceId: string; deci
       }}
       ctx={ctx}
     >
-      <WorkspaceReview workspaceId={workspaceId} decisions={all} status={statusOf(statuses.data?.workspaces, workspaceId)} ctx={ctx} />
+      <WorkspaceReview workspaceId={workspaceId} decisions={all} status={statusOf(statuses.data?.workspaces, workspaceId)} ctx={ctx} countShown />
     </InboxCard>
   );
 }

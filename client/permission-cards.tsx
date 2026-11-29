@@ -31,7 +31,7 @@ import {
 import { AnswerRow, type CardKind, type CardTopProps, InboxCard } from "./project-chip";
 import { SummaryBlock } from "./summary-view";
 import { breakSentences } from "./sentences";
-import { CodeBox, CtaButton, ErrorLine, ExpandableText, Fold, InstructionBox, SPACE, TextBox, type ViewContext, RADIUS } from "./ui";
+import { CodeBox, CtaButton, ErrorLine, ExpandableText, Fold, InstructionBox, SPACE, TextBox, type ViewContext, RADIUS, lineHeight } from "./ui";
 
 export interface CardAgent {
   agentId: string;
@@ -80,7 +80,7 @@ function QuestionForm({
         <View key={item.question} style={{ gap: SPACE.md }}>
           {/* 에이전트의 질문은 길 때가 많다. 굵은 큰 글씨로 두면 벽처럼 보여서 본문 크기로 둔다. 짧은 머리말만 굵게 둔다. */}
           {item.header ? <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, fontWeight: "600" }}>{item.header}</Text> : null}
-          <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: Math.round(ctx.fonts.body * 1.5) }}>
+          <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }}>
             {breakSentences(item.question)}
             {item.multiSelect ? `  ${ctx.t("permission.multiSelect")}` : ""}
           </Text>
@@ -195,7 +195,8 @@ export function PermissionBody({ request, agent, ctx }: { request: PermissionReq
       ) : facts?.command ? (
         <CodeBox text={facts.command} ctx={ctx} />
       ) : null}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.md }}>
+      {/* 주 버튼과 보조 버튼을 한 줄에 둔다. 두 줄로 나누면 카드 높이만 늘고 어느 줄이 답하는 곳인지 다시 찾아야 한다. */}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
         {request.kind === "question" ? (
           <>
             <CtaButton
@@ -224,22 +225,18 @@ export function PermissionBody({ request, agent, ctx }: { request: PermissionReq
             />
           ))
         )}
+        <CtaButton
+          size="sm"
+          label={instructing ? ctx.t("common.closeInstruct") : ctx.t("common.instruct")}
+          disabled={busy}
+          theme={ctx.theme}
+          onPress={() => setInstructing((value) => !value)}
+        />
+        <OpenAgentButton agent={agent} ctx={ctx} />
       </View>
       <ErrorLine error={respond.error} ctx={ctx} />
       <Fold
         ctx={ctx}
-        leading={
-          <>
-            <CtaButton
-              size="sm"
-              label={instructing ? ctx.t("common.closeInstruct") : ctx.t("common.instruct")}
-              disabled={busy}
-              theme={ctx.theme}
-              onPress={() => setInstructing((value) => !value)}
-            />
-            <OpenAgentButton agent={agent} ctx={ctx} />
-          </>
-        }
         items={[
           facts && facts.inputs.length > 0
             ? {
@@ -286,13 +283,13 @@ function ErrorCard({ message, agent, ctx }: { message: string | null; agent: Car
   return (
     <InboxCard head={agentHead("error", title, agent)} ctx={ctx}>
       {before ? (
-        <ExpandableText text={breakSentences(before)} lines={2} ctx={ctx} style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.body, lineHeight: Math.round(ctx.fonts.body * 1.5) }}>
+        <ExpandableText text={breakSentences(before)} lines={2} ctx={ctx} style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }}>
           {breakSentences(before)}
         </ExpandableText>
       ) : null}
       <AnswerRow
         ctx={ctx}
-        input={<TextBox value={note} onChange={setNote} placeholder={ctx.t("errorCard.placeholder")} ctx={ctx} minHeight={40} />}
+        input={<TextBox value={note} onChange={setNote} placeholder={ctx.t("errorCard.placeholder")} ctx={ctx} lines={1} />}
         action={
           <CtaButton
             label={note.trim() ? ctx.t("errorCard.sendInstruction") : ctx.t("errorCard.continue")}

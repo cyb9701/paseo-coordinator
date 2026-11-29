@@ -30,6 +30,16 @@ export const RADIUS = { sm: 6, md: 8, lg: 12 } as const;
 /** 누르는 것의 높이. 결정하는 버튼과 탭은 md, 보조 동작과 보기 전환은 sm 이다. */
 export const CONTROL = { sm: 28, md: 36 } as const;
 
+/**
+ * 줄 높이 비율. 화면마다 1.35~1.5 를 따로 쓰면 같은 크기 글도 줄 간격이 달라 보인다. 제목은 촘촘하게(여러 줄이어도 한 덩어리로 읽히게),
+ * 본문은 넉넉하게(문장마다 줄을 바꾼 글이 빽빽하지 않게), 작은 글은 그 사이다.
+ */
+export const LEADING = { title: 1.35, body: 1.5, meta: 1.45 } as const;
+
+export function lineHeight(size: number, kind: keyof typeof LEADING): number {
+  return Math.round(size * LEADING[kind]);
+}
+
 /** 카드 안쪽 여백. 좁은 화면에서는 글이 쓸 폭을 남기려고 줄인다. */
 export function cardPadding(compact: boolean): number {
   return compact ? SPACE.lg : SPACE.xl;
@@ -101,6 +111,8 @@ export function CtaButton({
 }) {
   const fonts = useFonts();
   const primary = tone === "primary";
+  // 작은 버튼은 보조 동작이라 배경을 비워 주 버튼보다 가볍게 보인다. 테두리는 남겨 눌리는 곳인지는 알 수 있게 한다.
+  const quiet = size === "sm" && !primary;
   return (
     <Pressable
       accessibilityRole="button"
@@ -116,15 +128,15 @@ export function CtaButton({
         borderRadius: RADIUS.md,
         borderWidth: 1,
         borderColor: primary ? theme.colors.accent : theme.colors.border,
-        backgroundColor: primary ? theme.colors.accent : pressed ? theme.colors.surface1 : theme.colors.surface2,
+        backgroundColor: primary ? theme.colors.accent : quiet ? (pressed ? theme.colors.surface2 : "transparent") : pressed ? theme.colors.surface1 : theme.colors.surface2,
         opacity: disabled ? 0.45 : pressed ? 0.85 : 1,
       })}
     >
       <Text
         style={{
-          color: primary ? theme.colors.accentForeground : theme.colors.foreground,
+          color: primary ? theme.colors.accentForeground : quiet ? theme.colors.foregroundMuted : theme.colors.foreground,
           fontSize: size === "sm" ? fonts.meta : fonts.label,
-          fontWeight: "600",
+          fontWeight: quiet ? "500" : "600",
         }}
       >
         {label}
@@ -297,7 +309,7 @@ export function Row({ label, children, ctx }: { label: string; children: ReactNo
 
 export function Lines({ items, ctx, muted = false }: { items: readonly string[]; ctx: ViewContext; muted?: boolean }) {
   const size = muted ? ctx.fonts.meta : ctx.fonts.body;
-  const style = { color: muted ? ctx.theme.colors.foregroundMuted : ctx.theme.colors.foreground, fontSize: size, lineHeight: Math.round(size * 1.4) };
+  const style = { color: muted ? ctx.theme.colors.foregroundMuted : ctx.theme.colors.foreground, fontSize: size, lineHeight: lineHeight(size, muted ? "meta" : "body") };
   // 항목이 여러 줄로 넘어갈 때 글머리 아래로 들여 써야 항목끼리 구분된다.
   return (
     <View style={{ gap: 4 }}>
@@ -369,7 +381,7 @@ export function Fold({ items, ctx, leading }: { items: readonly (FoldItem | null
 
 export function CodeBox({ text, ctx, maxHeight }: { text: string; ctx: ViewContext; maxHeight?: number }) {
   const body = (
-    <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.meta, fontFamily: "monospace", lineHeight: Math.round(ctx.fonts.meta * 1.5) }}>
+    <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.meta, fontFamily: "monospace", lineHeight: lineHeight(ctx.fonts.meta, "body") }}>
       {text}
     </Text>
   );
@@ -387,13 +399,20 @@ export function TextBox({
   placeholder,
   ctx,
   minHeight = 72,
+  lines,
 }: {
   value: string;
   onChange(text: string): void;
   placeholder: string;
   ctx: ViewContext;
   minHeight?: number;
+  /**
+   * 처음 보일 줄 수. 1 이면 옆 버튼과 같은 높이(CONTROL.md)로 시작해 한 줄로 맞춘다. 웹의 여러 줄 입력은 줄 수를 주지 않으면 두 줄 높이로
+   * 그려져 옆 버튼보다 높아진다.
+   */
+  lines?: number;
 }) {
+  const single = lines === 1;
   return (
     <TextInput
       value={value}
@@ -401,17 +420,20 @@ export function TextBox({
       placeholder={placeholder}
       placeholderTextColor={ctx.theme.colors.foregroundMuted}
       multiline
+      numberOfLines={lines}
       accessibilityLabel={placeholder}
       style={{
-        minHeight,
-        padding: 10,
+        minHeight: single ? CONTROL.md : minHeight,
+        paddingHorizontal: 10,
+        paddingVertical: single ? SPACE.md : 10,
+        lineHeight: lineHeight(ctx.fonts.body, "meta"),
         borderRadius: RADIUS.md,
         borderWidth: 1,
         borderColor: ctx.theme.colors.border,
         backgroundColor: ctx.theme.colors.surface0,
         color: ctx.theme.colors.foreground,
         fontSize: ctx.fonts.body,
-        textAlignVertical: "top",
+        textAlignVertical: single ? "center" : "top",
       }}
     />
   );
@@ -489,9 +511,10 @@ export function Card({ color, ctx, children }: { color: string; ctx: ViewContext
 
 export function SectionHeader({ title, count, hint, color, ctx }: { title: string; count?: number; hint?: string; color?: string; ctx: ViewContext }) {
   return (
+    // 구역 제목은 카드 제목(heading)보다 한 단계 크게 써서 구역과 카드가 같은 층으로 읽히지 않게 한다.
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: SPACE.md }}>
-      <Text style={{ color: color ?? ctx.theme.colors.foreground, fontSize: ctx.fonts.heading, fontWeight: "600" }}>{title}</Text>
-      {count !== undefined ? <Text style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.heading }}>{String(count)}</Text> : null}
+      <Text style={{ color: color ?? ctx.theme.colors.foreground, fontSize: ctx.fonts.title, fontWeight: "700" }}>{title}</Text>
+      {count !== undefined ? <Text style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.title, fontWeight: "700" }}>{String(count)}</Text> : null}
       {hint ? <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{hint}</Text> : null}
     </View>
   );
@@ -503,7 +526,7 @@ export function Muted({ text, ctx }: { text: string; ctx: ViewContext }) {
 
 export function Body({ text, ctx, strong = false }: { text: string; ctx: ViewContext; strong?: boolean }) {
   return (
-    <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: Math.round(ctx.fonts.body * 1.45), fontWeight: strong ? "600" : "400" }}>
+    <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body"), fontWeight: strong ? "600" : "400" }}>
       {breakSentences(text)}
     </Text>
   );

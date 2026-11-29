@@ -52,15 +52,19 @@ While it works the button reads "Digest running…" and another request is refus
 
 ## Screens
 
-**Inbox.** The coordinator sits at the top: request a digest, message it, open it, and see the factual answers it gave. "Needs my decision" holds stopped decisions (one card per agent), permission requests, questions, errors and the sessions the question finder or the coordinator found waiting on you. A stopped-decision card stays short:
+**Inbox.** The coordinator sits at the top: request a digest, message it, open it, and see the factual answers it gave. "Needs my decision" holds stopped decisions (one card per agent), permission requests, questions, errors and the sessions the question finder or the coordinator found waiting on you.
 
-- one line on what to decide now, from a small-model summary
-- each decision as a title, the agent's proposal in two lines, a warning line if it rests on an assumption, and its alternatives as chips
+Every card has the same head: project › workspace and agent pinned to its top line with the waiting time on the right (amber after 30 minutes), then, in bold, what to decide (the to-do, question, command to allow or error), with risk badges under it. An icon tells the kind apart without reading a label: ◆ decision, ⌘ permission, ? question, ! error, ✓ report, ◇ to review. Badges flag what deserves a slower read: an assumption, hard or impossible to undo, cautions from the summary, a command that deletes, a blocked report, a report the coordinator could not confirm. A card without badges is safe to move through quickly. Only the deciding buttons are full size; ask first, open agent and the rest are small. Within each section the card that has waited longest comes first, whatever its kind.
+
+A stopped-decision card stays short:
+
+- the title says what to decide now, from a small-model summary
+- each decision as a title, the agent's proposal in two lines, an assumption warning, and its alternatives as chips
 - a note box and one button: "Go ahead as proposed", or "Send answer" once you pick an alternative or write a note
 - "Ask first" to ask the agent before deciding; the question and its answer stay on the card
 - the full context, evidence and diffs folded under Details
 
-If the agent asks with a question tool such as AskUserQuestion, its options take the place of the chips and the answer is recorded on the decisions.
+If the agent asks with a question tool such as AskUserQuestion, its options take the place of the chips and the answer is recorded on the decisions. A permission card shows the command itself and marks commands that delete or overwrite (`rm`, `git reset --hard`, `git push --force`, `DROP TABLE` and more). An error card is titled by the summary or the error's first line, keeps the raw error folded, and with the instruction box left empty tells the agent to continue (and to stop and say what failed if the same error comes back).
 
 "To review" lists results the question finder or the coordinator says to check, work reports it could not confirm, and, per workspace, the decisions agents made and kept going with, one line each. The sidebar badge counts only what waits on you. Permission requests, questions and errors come from every agent on the host; decisions, summaries and pull request state cover the watched projects.
 
