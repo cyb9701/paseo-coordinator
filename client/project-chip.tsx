@@ -6,15 +6,15 @@ import { toWorkspaceRef } from "./refs";
 import { formatAgo } from "./time";
 import { Badge, ExpandableText, RADIUS, SPACE, type ViewContext, cardPadding, lineHeight, withAlpha } from "./ui";
 
-/** 인박스 카드 종류. 종류마다 아이콘 모양과 색이 달라, 글자를 읽지 않고도 결정·권한·질문·에러·보고·확인을 가른다. */
-export type CardKind = "decision" | "permission" | "question" | "error" | "report" | "review";
+/** 인박스 카드 종류. 종류마다 아이콘 모양과 색이 달라, 글자를 읽지 않고도 결정·권한·질문·에러·보고·확인·사람이 할 일을 가른다. */
+export type CardKind = "decision" | "permission" | "question" | "error" | "report" | "review" | "todo";
 
 // Paseo theme 에는 상태색이 셋(성공·경고·위험)뿐이다. 권한과 질문까지 그 셋으로 칠하면 빨강 카드가 넷이 되어 다시 구분이 안 되므로,
 // 두 종류만 밝고 어두운 화면 모두에서 읽히는 중간 밝기 색을 따로 쓴다.
 const PERMISSION_COLOR = "#e8833a";
 const QUESTION_COLOR = "#8b7cf6";
 
-const KIND_GLYPH: Record<CardKind, string> = { decision: "◆", permission: "⌘", question: "?", error: "!", report: "✓", review: "◇" };
+const KIND_GLYPH: Record<CardKind, string> = { decision: "◆", permission: "⌘", question: "?", error: "!", report: "✓", review: "◇", todo: "☐" };
 
 /** 종류 아이콘 크기. 카드 본문은 이만큼과 머리 간격만큼 들여 써서 제목과 같은 왼쪽 선에서 시작한다. */
 const KIND_ICON = 26;
@@ -31,6 +31,7 @@ export function kindColor(kind: CardKind, ctx: ViewContext): string {
     case "report":
       return ctx.theme.colors.statusSuccess;
     case "review":
+    case "todo":
       return ctx.theme.colors.statusWarning;
   }
 }

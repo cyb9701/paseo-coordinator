@@ -13,6 +13,7 @@ const MAX_ASKS = 300;
 const MAX_FACTS = 300;
 const MAX_REPORTS = 500;
 const MAX_JUDGMENTS = 500;
+const MAX_TODOS = 500;
 
 /**
  * 플러그인 데이터 폴더. Paseo 는 플러그인 전용 저장 경로를 주지 않아서 daemon 홈 아래에 만든다.
@@ -25,7 +26,7 @@ export function dataDirectory(): string {
 
 type Listener = (state: CoordinatorState) => void;
 
-/** 오래된 것부터 버리되, 사람을 기다리는 것(멈춘 결정, 확인하지 않은 결정, 열린 후속 작업)은 남긴다. */
+/** 오래된 것부터 버리되, 사람을 기다리는 것(멈춘 결정, 확인하지 않은 결정, 열린 후속 작업, 하지 않은 사람이 할 일)은 남긴다. */
 function trim(state: CoordinatorState): CoordinatorState {
   const keep = <T,>(items: T[], max: number, pinned: (item: T) => boolean) => {
     if (items.length <= max) return items;
@@ -49,6 +50,7 @@ function trim(state: CoordinatorState): CoordinatorState {
     facts: keep(state.facts, MAX_FACTS, () => false),
     reports: keep(state.reports, MAX_REPORTS, (item) => !item.closed),
     judgments: keep(state.judgments, MAX_JUDGMENTS, (item) => item.kind !== "idle"),
+    todos: keep(state.todos, MAX_TODOS, (item) => item.status === "open"),
   };
 }
 

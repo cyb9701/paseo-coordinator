@@ -1,5 +1,5 @@
-import { ANSWERED_IN_CONVERSATION, decisionInputSchema, reportInputSchema } from "../shared/model";
-import { ADD_FOLLOWUP_TOOL, RECORD_DECISION_TOOL, REPORT_WORK_TOOL, isPluginTool, recordDecision, saveReport, saveSuggestion } from "./agent-tools";
+import { ANSWERED_IN_CONVERSATION, decisionInputSchema, reportInputSchema, todoInputSchema } from "../shared/model";
+import { ADD_FOLLOWUP_TOOL, RECORD_DECISION_TOOL, REPORT_WORK_TOOL, REQUEST_ACTION_TOOL, isPluginTool, recordDecision, saveReport, saveSuggestion, saveTodo } from "./agent-tools";
 import type { PaseoApi } from "./paseo-api";
 import type { StateStore } from "./store";
 import { type TimelineItem, timelineEntries } from "./timeline";
@@ -49,6 +49,10 @@ export async function replayLostCalls(
       const input = reportInputSchema.safeParse(toolInput(item));
       if (!input.success) continue;
       if (!(await saveReport(store, agentId, where, input.data, item.callId))) continue;
+    } else if (isPluginTool(item.name, REQUEST_ACTION_TOOL)) {
+      const input = todoInputSchema.safeParse(toolInput(item));
+      if (!input.success) continue;
+      if (!(await saveTodo(store, agentId, where, input.data, { source: "agent", callId: item.callId }))) continue;
     } else continue;
     replayed += 1;
   }

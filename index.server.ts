@@ -7,6 +7,8 @@ import {
   judgmentDismissRpc,
   judgmentReplyRpc,
   reportCloseRpc,
+  todoDismissRpc,
+  todoDoneRpc,
   dismissRequestRpc,
   agentRequestsRpc,
   answerDecisionsRpc,
@@ -19,7 +21,7 @@ import {
   workspaceStatusRpc,
 } from "./shared/model";
 import { type CoordinatorSettings, type Language, coordinatorSettings, outputLanguage } from "./shared/settings";
-import { AGENT_TOOL_NAMES, PLUGIN_MCP_PREFIX, agentInstructions, decisionTools, isPluginTool, parentOf } from "./server/agent-tools";
+import { AGENT_TOOL_NAMES, PLUGIN_MCP_PREFIX, agentInstructions, decisionTools, handOverDecisions, isPluginTool, parentOf } from "./server/agent-tools";
 import { Actions, answerFromQuestion } from "./server/actions";
 import { COORDINATOR_TOOL_NAMES, CoordinatorHome, coordinatorCharter, coordinatorTools, isCoordinatorAgent, requestDigest, sendToCoordinator } from "./server/coordinator";
 import { AgentGoneError, Outbox } from "./server/outbox";
@@ -154,6 +156,8 @@ export default function contribute(server: PluginServerContext) {
       if (found) {
         const where = { workspaceId: found.entry.id, projectId: found.entry.projectId, cwd: workspaceDirectoryPath(found.entry) };
         await replayLostCalls(paseo, store, agent.id, where).catch(logFailure("replay lost tool calls"));
+        // 질문 창을 띄웠으면 결정 기록을 마치고 사람에게 묻는 중이다. 접어 둔 결정 카드를 이제 펼친다.
+        await handOverDecisions(store, agent.id).catch(logFailure("hand over decisions"));
         // 질문 창으로 물으면 답할 때까지 턴이 끝나지 않는다. 턴 끝을 기다리지 않고 지금 앞뒤 상황을 요약한다.
         await summarizer.afterTurn(paseo, agent.id, found.entry.id, false, await appLanguage(), found.values).catch(logFailure("summary on question"));
       }
@@ -187,6 +191,8 @@ export default function contribute(server: PluginServerContext) {
 
   server.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
     if (agent.background) return;
+    // 아래에서 쌓인 메시지를 보내면 다음 턴이 바로 시작된다. 질문 찾기가 이 턴의 대화만 읽도록 끝난 시각을 먼저 잡는다.
+    const endedAt = new Date().toISOString();
     // 턴이 끝났으면 대화가 바뀌었다. 코디네이터의 판정은 낡았으니 내리고, 다음 다이제스트에서 다시 판정하게 한다.
     await store
       .update((state) =>
@@ -207,11 +213,14 @@ export default function contribute(server: PluginServerContext) {
     if (!found) return;
     const where = { workspaceId: found.entry.id, projectId: found.entry.projectId, cwd: workspaceDirectoryPath(found.entry) };
     await replayLostCalls(paseo, store, agent.id, where).catch(logFailure("replay lost tool calls"));
+    // 턴이 끝났으면 에이전트는 이 턴의 결정을 다 기록했다. 접어 둔 결정 카드를 이제 펼친다. 되살린 결정도 함께 넘기도록 그 뒤에 한다.
+    await handOverDecisions(store, agent.id).catch(logFailure("hand over decisions"));
     await summarizer
       .afterTurn(paseo, agent.id, found.entry.id, outcome.kind === "failed", await appLanguage(), found.values)
       .catch(logFailure("summary after turn"));
-    // 카드 없이 끝난 턴은 질문 찾기 에이전트가 읽고 판정한다. 실패한 턴은 에러 카드가, 취소한 턴은 사람이 이미 보고 있다.
-    if (outcome.kind === "completed") autoJudge.request(paseo, agent.id);
+    // 질문 찾기 에이전트가 이 턴의 메시지에서 사람에게 맡긴 일을 뽑고, 카드 없이 끝난 턴이면 판정한다. 실패한 턴은 에러 카드가,
+    // 취소한 턴은 사람이 이미 보고 있다.
+    if (outcome.kind === "completed") autoJudge.request(paseo, agent.id, endedAt);
   });
 
   // 답을 기다리던 에이전트가 archive 되면 그 카드는 답할 곳이 없다. 사람의 인박스에 영영 남지 않게 내린다.
@@ -221,14 +230,17 @@ export default function contribute(server: PluginServerContext) {
       const waiting = state.decisions.some((item) => item.agentId === agent.id && item.status === "waiting");
       const judged = state.judgments.some((item) => item.agentId === agent.id);
       const reported = state.reports.some((item) => item.agentId === agent.id && !item.closed);
+      const todo = state.todos.some((item) => item.agentId === agent.id && item.status === "open");
       const coordinator = state.coordinator.agentId === agent.id;
-      if (!waiting && !judged && !reported && !coordinator) return { state, result: undefined };
+      if (!waiting && !judged && !reported && !todo && !coordinator) return { state, result: undefined };
       return {
         state: {
           ...state,
           decisions: state.decisions.map((item) => (item.agentId === agent.id && item.status === "waiting" ? { ...item, status: "dropped" as const } : item)),
           judgments: state.judgments.filter((item) => item.agentId !== agent.id),
           reports: state.reports.map((item) => (item.agentId === agent.id && !item.closed ? { ...item, closed: true } : item)),
+          // 했다고 알릴 곳이 없다. 할 일 자체는 남아 있을 수 있지만 맡긴 에이전트가 없으면 사람이 다시 판단한다.
+          todos: state.todos.map((item) => (item.agentId === agent.id && item.status === "open" ? { ...item, status: "dismissed" as const } : item)),
           coordinator: coordinator ? { ...state.coordinator, agentId: null } : state.coordinator,
         },
         result: undefined,
@@ -250,7 +262,8 @@ export default function contribute(server: PluginServerContext) {
         state.decisions.some(open) ||
         state.requests.some(waiting) ||
         state.judgments.some((item) => item.workspaceId === workspace.id) ||
-        state.reports.some((item) => item.workspaceId === workspace.id && !item.closed);
+        state.reports.some((item) => item.workspaceId === workspace.id && !item.closed) ||
+        state.todos.some((item) => item.workspaceId === workspace.id && item.status === "open");
       if (!touched && !home) return { state, result: undefined };
       return {
         state: {
@@ -259,6 +272,7 @@ export default function contribute(server: PluginServerContext) {
           requests: state.requests.map((item) => (waiting(item) ? { ...item, status: "dismissed" as const } : item)),
           judgments: state.judgments.filter((item) => item.workspaceId !== workspace.id),
           reports: state.reports.map((item) => (item.workspaceId === workspace.id && !item.closed ? { ...item, closed: true } : item)),
+          todos: state.todos.map((item) => (item.workspaceId === workspace.id && item.status === "open" ? { ...item, status: "dismissed" as const } : item)),
           // 코디네이터 워크스페이스를 사람이 archive 했으면 다음에 누를 때 새로 만든다.
           coordinator: home ? { workspaceId: null, agentId: null } : state.coordinator,
         },
@@ -292,6 +306,8 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(answerDecisionsRpc, (input, { paseo }) => actions.answer(paseo, input.agentId, input.text));
   server.handle(reviewDecisionsRpc, (input, { paseo }) => actions.review(paseo, input));
+  server.handle(todoDoneRpc, (input, { paseo }) => actions.doneTodo(paseo, input.id, input.note));
+  server.handle(todoDismissRpc, (input) => actions.dismissTodo(input.id));
   server.handle(sendInstructionRpc, async (input, { paseo }) => {
     await outbox.ensureReachable(paseo, input.agentId);
     return { delivery: await outbox.deliver(paseo, input.agentId, input.text) };

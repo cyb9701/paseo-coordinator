@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type Decision, answerDecisionsRpc, askAgentRpc, composeAnswer, decisionTitle } from "../shared/model";
 import { decisionBadges, summaryBadges } from "./card-badges";
-import { asksForStopped, summaryForStopped } from "./card-summaries";
+import { asksForStopped, handedOver, summaryForStopped } from "./card-summaries";
 import { useCoordinatorState } from "./coordinator-state";
 import { DecisionDetails } from "./decision-view";
 import { type CardAgent, OpenAgentButton, PermissionBody, agentHead } from "./permission-cards";
@@ -14,7 +14,7 @@ import { toAgentRef } from "./refs";
 import { breakSentences } from "./sentences";
 import { SummaryBlock } from "./summary-view";
 import { formatAgo } from "./time";
-import { CtaButton, ErrorLine, ExpandableText, Fold, InstructionBox, RADIUS, SPACE, TextBox, type ViewContext, lineHeight } from "./ui";
+import { CtaButton, ErrorLine, ExpandableText, Fold, InstructionBox, Muted, RADIUS, SPACE, TextBox, type ViewContext, lineHeight } from "./ui";
 
 /** 결정마다 고른 답. null 은 에이전트 제안대로다. */
 type Choices = Record<string, string | null>;
@@ -104,8 +104,24 @@ function headline(decisions: readonly Decision[], ask: string | null, ctx: ViewC
 }
 
 /**
- * 에이전트가 멈추고 사람에게 넘긴 결정들. 에이전트마다 카드 하나다. 제목은 지금 정할 것(요약의 할 일)이고, 결정마다 제목·제안·대안만
- * 보인다. 앞뒤 상황과 근거, diff 는 '자세히 보기'에 접혀 있다. 더 알아야 하면 '먼저 묻기'로 에이전트에게 묻고, 답이 카드에 쌓인다.
+ * 에이전트가 아직 결정을 기록하는 중인 카드. 결정 내용은 펼치지 않는다. 기록하는 동안 결정이 늘고 질문 창이 뜨면 답하는 칸이 바뀌어서,
+ * 펼쳐 두면 읽는 도중에 내용이 바뀐다. 기다릴 수 없으면 '지금 보기'로 펼친다. 그때부터는 바뀔 수 있다는 것을 알고 본다.
+ */
+function RecordingCard({ agent, count, onPeek, ctx }: { agent: CardAgent; count: number; onPeek(): void; ctx: ViewContext }) {
+  return (
+    <InboxCard head={agentHead("decision", ctx.t("stopped.recordingTitle"), agent, { extra: ctx.t("kinds.decision", { count }) })} ctx={ctx}>
+      <Muted text={ctx.t("stopped.recordingHint")} ctx={ctx} />
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm }}>
+        <CtaButton label={ctx.t("stopped.peek")} theme={ctx.theme} onPress={onPeek} />
+        <OpenAgentButton agent={agent} ctx={ctx} />
+      </View>
+    </InboxCard>
+  );
+}
+
+/**
+ * 에이전트가 멈추고 사람에게 넘긴 결정들. 에이전트마다 카드 하나다. 에이전트가 턴을 끝내거나 질문 창을 띄울 때까지는 RecordingCard 로
+ * 접는다. 제목은 지금 정할 것(요약의 할 일)이고, 결정마다 제목·제안·대안만 보인다. 앞뒤 상황과 근거, diff 는 '자세히 보기'에 접혀 있다. 더 알아야 하면 '먼저 묻기'로 에이전트에게 묻고, 답이 카드에 쌓인다.
  */
 export function StoppedCard({ agentId, decisions, ctx }: { agentId: string; decisions: readonly Decision[]; ctx: ViewContext }) {
   const { state } = useCoordinatorState();
@@ -116,7 +132,8 @@ export function StoppedCard({ agentId, decisions, ctx }: { agentId: string; deci
   const [choices, setChoices] = useState<Choices>({});
   const [note, setNote] = useState("");
   const [asking, setAsking] = useState(false);
-  const agent = useAgent(toAgentRef(ctx.hostId, agentId), (a) => ({ title: a.title, hostId: a.hostId, workspaceId: a.workspaceId }));
+  const [peeking, setPeeking] = useState(false);
+  const agent = useAgent(toAgentRef(ctx.hostId, agentId), (a) => ({ title: a.title, hostId: a.hostId, workspaceId: a.workspaceId, status: a.status }));
   const first = decisions[0]!;
   // 사용자 지침에 따라 에이전트가 질문 창(AskUserQuestion)으로 묻기도 한다. 그러면 답은 그 질문 창으로 해야 에이전트가 받는다.
   const question = (usePending().pending.get(agentId) ?? []).find((request) => request.kind === "question") ?? null;
@@ -129,6 +146,9 @@ export function StoppedCard({ agentId, decisions, ctx }: { agentId: string; deci
     workspaceId: agent?.workspaceId ?? first.workspaceId,
     since: first.at,
   };
+  if (!peeking && !handedOver(decisions, agent?.status ?? null, question !== null)) {
+    return <RecordingCard agent={cardAgent} count={decisions.length} onPeek={() => setPeeking(true)} ctx={ctx} />;
+  }
   const changed = Object.values(choices).some(Boolean);
   const ready = covering?.status === "done" ? covering.result : null;
   const askButton = (

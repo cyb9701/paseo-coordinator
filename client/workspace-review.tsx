@@ -79,6 +79,14 @@ function SentPartView({ part, ctx }: { part: SentPart; ctx: ViewContext }) {
       </View>
     );
   }
+  if (part.kind === "todoDone") {
+    return (
+      <View style={{ gap: SPACE.xxs }}>
+        <Muted text={ctx.t("review.sent.todoDone")} ctx={ctx} />
+        {body(part.note ? `${part.title}\n${part.note}` : part.title)}
+      </View>
+    );
+  }
   return (
     <View style={{ gap: SPACE.xxs }}>
       <Muted text={ctx.t(part.kind === "revert" ? "review.sent.revert" : "review.sent.redo", { numbers: numbers(part.numbers) })} ctx={ctx} />

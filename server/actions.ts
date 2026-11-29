@@ -1,4 +1,4 @@
-import { answerMessage, askMessage, redoMessage, requestMessage, revertMessage } from "../shared/messages";
+import { answerMessage, askMessage, redoMessage, requestMessage, revertMessage, todoDoneMessage } from "../shared/messages";
 import { ANSWERED_IN_QUESTION_WINDOW, type Decision, REVIEWABLE_STATUSES, type WorkRequest } from "../shared/model";
 import { CoordinatorError } from "../shared/errors";
 import { AgentGoneError, type Outbox } from "./outbox";
@@ -190,6 +190,34 @@ export class Actions {
       return { state: { ...state, reports: state.reports.map((item) => (item.id === id ? { ...item, closed: true } : item)) }, result: true };
     });
     if (!closed) throw new CoordinatorError("reportClosed", "This report is already closed.");
+    return {};
+  }
+
+  /**
+   * 사람이 할 일을 했다고 닫고 그 에이전트에게 알린다. 에이전트가 쉴 때 받는다. 에이전트는 그 일을 기다리지 않고 진행했을 수 있어서,
+   * 됐는지 확인하고 이어 가라고 한다. 받을 에이전트가 없으면 닫지 않는다. 닫은 뒤 보내지 못하면 사람은 했다는 말이 갔다고 믿는다.
+   */
+  async doneTodo(paseo: PaseoApi, id: string, note: string): Promise<{ delivery: "sent" | "queued" }> {
+    const found = (await this.store.read()).todos.find((item) => item.id === id);
+    if (!found || found.status !== "open") throw new CoordinatorError("todoClosed", "This task is already closed.");
+    await this.outbox.ensureReachable(paseo, found.agentId);
+    const at = new Date().toISOString();
+    const text = note.trim() || null;
+    const closed = await this.store.update((state) => {
+      if (!state.todos.some((item) => item.id === id && item.status === "open")) return { state, result: false };
+      return { state: { ...state, todos: state.todos.map((item) => (item.id === id ? { ...item, status: "done" as const, note: text, closedAt: at } : item)) }, result: true };
+    });
+    if (!closed) throw new CoordinatorError("todoClosed", "This task is already closed.");
+    return { delivery: await this.outbox.deliver(paseo, found.agentId, todoDoneMessage(found.title, text)) };
+  }
+
+  async dismissTodo(id: string): Promise<Record<string, never>> {
+    const at = new Date().toISOString();
+    const closed = await this.store.update((state) => {
+      if (!state.todos.some((item) => item.id === id && item.status === "open")) return { state, result: false };
+      return { state: { ...state, todos: state.todos.map((item) => (item.id === id ? { ...item, status: "dismissed" as const, closedAt: at } : item)) }, result: true };
+    });
+    if (!closed) throw new CoordinatorError("todoClosed", "This task is already closed.");
     return {};
   }
 

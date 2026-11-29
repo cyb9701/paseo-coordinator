@@ -57,7 +57,7 @@ const en = {
     decisionsWaiting_other: "{{count}} decisions waiting",
     decisionsUnreviewed_one: "{{count}} decision to review",
     decisionsUnreviewed_other: "{{count}} decisions to review",
-    kindLabel: { decision: "Decision", permission: "Request", question: "Question", error: "Error", report: "Report", review: "To review" },
+    kindLabel: { decision: "Decision", permission: "Request", question: "Question", error: "Error", report: "Report", review: "To review", todo: "Your task" },
   },
   badge: {
     assumption: "Assumption",
@@ -189,6 +189,9 @@ const en = {
     evidence: "Evidence",
     headlineMany_one: "{{title}} and {{count}} more",
     headlineMany_other: "{{title}} and {{count}} more",
+    recordingTitle: "The agent is still recording decisions",
+    recordingHint: "It may record more decisions before it asks. The card opens when its turn ends or its question window appears.",
+    peek: "Show now",
   },
   summary: {
     title: "Summary",
@@ -213,6 +216,7 @@ const en = {
       revert: "Asked to revert {{numbers}}",
       redo: "Asked to redo {{numbers}} differently",
       fact: "Factual answer from the coordinator",
+      todoDone: "Did what the agent asked",
     },
     noRequest: "No request text found.",
     moreRequests: "{{count}} more messages in the agent",
@@ -300,6 +304,12 @@ const en = {
     dismiss: "Dismiss",
     checked: "Checked",
     option: "Use \"{{option}}\"",
+  },
+  todo: {
+    fromMessage: "Found in the agent's message",
+    notePlaceholder: "Add a note for the agent (optional)",
+    done: "Done",
+    dismiss: "Dismiss",
   },
   report: {
     kind: { done: "Report: done", blocked: "Report: blocked" },
@@ -391,6 +401,7 @@ const en = {
     notCoordinator: "That session is no longer the coordinator.",
     noJudgment: "This card was already handled or the agent moved on. Nothing was sent.",
     reportClosed: "This report was already closed.",
+    todoClosed: "This task was already closed.",
     coordinatorBusy: "The coordinator is still working. Request the digest again when it is done.",
   },
 };
@@ -451,7 +462,7 @@ const ko: typeof en = {
     decisionsWaiting_other: "답 기다리는 결정 {{count}}건",
     decisionsUnreviewed_one: "확인할 결정 {{count}}건",
     decisionsUnreviewed_other: "확인할 결정 {{count}}건",
-    kindLabel: { decision: "결정", permission: "요청", question: "질문", error: "에러", report: "보고", review: "확인" },
+    kindLabel: { decision: "결정", permission: "요청", question: "질문", error: "에러", report: "보고", review: "확인", todo: "내가 할 일" },
   },
   badge: {
     assumption: "가정",
@@ -583,6 +594,9 @@ const ko: typeof en = {
     evidence: "근거",
     headlineMany_one: "{{title}} 외 {{count}}건",
     headlineMany_other: "{{title}} 외 {{count}}건",
+    recordingTitle: "에이전트가 결정을 기록하는 중",
+    recordingHint: "묻기 전에 결정을 더 기록할 수 있습니다. 턴이 끝나거나 질문 창이 뜨면 카드를 펼칩니다.",
+    peek: "지금 보기",
   },
   summary: {
     title: "요약",
@@ -607,6 +621,7 @@ const ko: typeof en = {
       revert: "{{numbers}} 되돌리기 요청",
       redo: "{{numbers}} 바꿔서 다시 요청",
       fact: "코디네이터가 답한 사실",
+      todoDone: "에이전트가 맡긴 일을 함",
     },
     noRequest: "요청 글을 찾지 못했습니다.",
     moreRequests: "에이전트에 메시지 {{count}}개가 더 있습니다",
@@ -694,6 +709,12 @@ const ko: typeof en = {
     dismiss: "내리기",
     checked: "확인함",
     option: "\"{{option}}\" 쓰기",
+  },
+  todo: {
+    fromMessage: "에이전트 메시지에서 찾음",
+    notePlaceholder: "에이전트에게 덧붙일 말 (선택)",
+    done: "했음",
+    dismiss: "내리기",
   },
   report: {
     kind: { done: "보고: 완료", blocked: "보고: 막힘" },
@@ -785,6 +806,7 @@ const ko: typeof en = {
     notCoordinator: "그 세션은 더 이상 코디네이터가 아닙니다.",
     noJudgment: "이미 처리했거나 에이전트가 다음 일로 넘어간 카드입니다. 보내지 않았습니다.",
     reportClosed: "이미 닫힌 보고입니다.",
+    todoClosed: "이미 닫은 할 일입니다.",
     coordinatorBusy: "코디네이터가 아직 일하는 중입니다. 끝난 뒤 다시 요청하세요.",
   },
 };

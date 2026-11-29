@@ -6,6 +6,7 @@ import type { Decision } from "../shared/model";
 import { forPerson, inboxGroups, oldestFirstBy, questionJudgments, reactionCount } from "./attention";
 import { reviewBadges } from "./card-badges";
 import { CoordinatorBar, QuestionJudgmentCard, ReportCard, ReviewJudgmentCard } from "./coordinator-view";
+import { TodoCard } from "./todo-card";
 import { statusOf, useCoordinatorState, useSubagentIds, useWorkspaceStatuses } from "./coordinator-state";
 import { AgentAttention } from "./permission-cards";
 import { useClassifier, usePending } from "./pending-store";
@@ -61,12 +62,12 @@ export function InboxView({ ctx }: { ctx: ViewContext }) {
   const reacting = useAgents({ hosts: [ctx.hostId], where: (agent) => classify.needsMyDecision(agent), orderBy: oldestFirst });
   const { state: everything } = useCoordinatorState();
   const state = forPerson(everything, useSubagentIds(ctx.hostId));
-  const { stopped, review, checks, reports } = inboxGroups(state);
+  const { stopped, review, checks, reports, todos } = inboxGroups(state);
   const stoppedAgents = new Set(stopped.map(([agentId]) => agentId));
   const reactingIds = reacting.map((ref) => ref.id);
   const reactCount = reactionCount(state, reactingIds, directory);
   const questions = state ? questionJudgments(state, new Set(reactingIds)) : [];
-  const reviewCount = review.reduce((total, [, items]) => total + items.length, 0) + checks.length + reports.length;
+  const reviewCount = review.reduce((total, [, items]) => total + items.length, 0) + checks.length + reports.length + todos.length;
   const blocked = oldestFirstBy<Entry>(
     [
       ...stopped.map(([agentId, decisions]) => ({
@@ -90,6 +91,7 @@ export function InboxView({ ctx }: { ctx: ViewContext }) {
   const toReview = oldestFirstBy<Entry>(
     [
       ...reports.map((report) => ({ key: `report:${report.id}`, at: report.at, node: <ReportCard key={`report:${report.id}`} report={report} ctx={ctx} /> })),
+      ...todos.map((todo) => ({ key: `todo:${todo.id}`, at: todo.at, node: <TodoCard key={`todo:${todo.id}`} todo={todo} ctx={ctx} /> })),
       ...checks.map((judgment) => ({
         key: `check:${judgment.agentId}:${judgment.evidenceId}`,
         at: judgment.at,

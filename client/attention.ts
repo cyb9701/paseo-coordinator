@@ -1,5 +1,5 @@
 import type { PluginAgentSnapshot } from "@getpaseo/plugin";
-import { type CoordinatorState, type Decision, type Judgment, type Report, openDecisions, openReports, unreviewedDecisions, visibleJudgments } from "../shared/model";
+import { type CoordinatorState, type Decision, type Judgment, type Report, type Todo, openDecisions, openReports, openTodos, unreviewedDecisions, visibleJudgments } from "../shared/model";
 import { type AgentStateKey, agentState, isVisibleAgent, needsPerson } from "./agent-state";
 import type { PermissionRequest } from "./permissions";
 
@@ -70,7 +70,13 @@ type StateFields = Pick<PluginAgentSnapshot, "id" | "status" | "attentionReason"
 export function forPerson(state: CoordinatorState | null, subagents: ReadonlySet<string>): CoordinatorState | null {
   if (!state || subagents.size === 0) return state;
   const mine = (item: { agentId: string }) => !subagents.has(item.agentId);
-  return { ...state, decisions: state.decisions.filter(mine), judgments: state.judgments.filter(mine), reports: state.reports.filter(mine) };
+  return {
+    ...state,
+    decisions: state.decisions.filter(mine),
+    judgments: state.judgments.filter(mine),
+    reports: state.reports.filter(mine),
+    todos: state.todos.filter(mine),
+  };
 }
 
 export interface Classifier {
@@ -132,15 +138,17 @@ const oldestFirst = (a: [string, readonly { at: string }[]], b: [string, readonl
 
 /**
  * 인박스의 두 묶음. 멈춘 결정은 에이전트마다 카드 한 장(답이 한 메시지로 가기 때문), 확인할 결정은 워크스페이스마다 한 장이다.
+ * 사람이 할 일은 한 건에 한 장이다. 에이전트는 멈추지 않았으므로 확인 필요에 두고 배지에 세지 않는다.
  * 오래 기다린 것이 위로 온다.
  */
 export function inboxGroups(state: CoordinatorState | null) {
-  if (!state) return { stopped: [] as [string, Decision[]][], review: [] as [string, Decision[]][], checks: [] as Judgment[], reports: [] as Report[] };
+  if (!state) return { stopped: [] as [string, Decision[]][], review: [] as [string, Decision[]][], checks: [] as Judgment[], reports: [] as Report[], todos: [] as Todo[] };
   return {
     stopped: groupBy(openDecisions(state), (item) => item.agentId).sort(oldestFirst),
     review: groupBy(unreviewedDecisions(state), (item) => item.workspaceId).sort(oldestFirst),
     checks: visibleJudgments(state, "review"),
     reports: openReports(state),
+    todos: openTodos(state),
   };
 }
 

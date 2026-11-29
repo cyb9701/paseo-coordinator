@@ -34,3 +34,15 @@ export function errorHeadline(summary: Summary | null, message: string | null): 
   if (!first) return null;
   return first.length > 160 ? `${first.slice(0, 159)}…` : first;
 }
+
+/**
+ * 멈춘 결정 카드를 펼쳐도 되는지. 에이전트는 stop 을 받은 뒤 다른 결정을 더 기록하고 마지막에 한 번에 묻는다. 기록하는 동안 펼치면 보는
+ * 도중에 결정이 늘고 제목·배지가 바뀌며, 질문 창이 뜨면 대안 칩이 질문 창으로 바뀐다(사용자 결정: 턴이 끝나거나 질문 창이 뜰 때까지 접는다).
+ * 서버가 그때 shownAt 을 채운다. shownAt 이 없어도 에이전트가 일하지 않으면 펼친다. 이 값이 생기기 전에 기록된 결정이나, 넘기기 전에
+ * 플러그인이 멈춘 결정이 영영 접혀 있지 않게 하기 위해서다. 에이전트를 아직 읽지 못했으면(status 가 없으면) 일하는 중으로 본다.
+ * 읽은 뒤에 펼치면 카드가 처음부터 바뀐 것처럼 보인다.
+ */
+export function handedOver(decisions: readonly Pick<Decision, "shownAt">[], agentStatus: string | null, questionOpen: boolean): boolean {
+  if (questionOpen || decisions.every((item) => item.shownAt)) return true;
+  return agentStatus !== null && agentStatus !== "running" && agentStatus !== "initializing";
+}

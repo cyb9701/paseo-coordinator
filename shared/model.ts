@@ -64,6 +64,13 @@ export const decisionSchema = decisionInputSchema.extend({
   reply: z.object({ text: z.string(), at: z.string() }).nullable().default(null),
   /** 도구 호출 id. 플러그인 재시작으로 실패한 호출을 턴 끝에 다시 기록할 때 두 번 기록하지 않게 한다. */
   callId: z.string().nullable().default(null),
+  /**
+   * 에이전트가 멈춘 결정을 사람에게 넘긴 때: 이 결정 뒤에 턴이 끝났거나 질문 창이 떴다. 에이전트는 stop 을 받은 뒤 다른 결정을 더 기록하고
+   * 마지막에 한 번에 묻는다. 그 전에 카드를 펼치면 보는 도중에 결정이 늘고 대안 칩이 질문 창으로 바뀐다. 그래서 이 값이 없으면 카드를
+   * '기록 중'으로 접는다. 이 값이 생기기 전에 기록된 결정과 넘기기 전에 플러그인이 멈춘 결정에는 없어서, 화면은 에이전트가 일하지 않으면
+   * 이 값 없이도 펼친다(handedOver).
+   */
+  shownAt: z.string().nullable().default(null),
 });
 export type Decision = z.output<typeof decisionSchema>;
 
@@ -199,6 +206,42 @@ export const reportSchema = reportInputSchema.extend({
 });
 export type Report = z.output<typeof reportSchema>;
 
+/**
+ * 사람이 직접 해야 할 일: 명령 실행, secret 등록, 외부 업체에 계정 요청처럼 에이전트가 할 수 없어 사람에게 맡긴 것.
+ * 에이전트는 이런 일을 메시지 중간에 적고 계속 일하기도 한다. 그러면 멈춘 결정도 질문도 아니라 카드가 생기지 않고, 다음 메시지에 묻힌다.
+ * 에이전트가 request_action 으로 남기거나(source agent), 질문 찾기가 턴 끝 메시지에서 뽑는다(source judge).
+ * 에이전트는 멈추지 않았으므로 '확인 필요'에 두고 배지에 세지 않는다. 사람이 '했음'을 누르면 닫고 에이전트에게 알린다(사용자 결정).
+ */
+export const todoInputSchema = z.object({
+  /** 한 줄 제목. 무엇을 할지 동사로 끝낸다. */
+  title: text(100),
+  /** 무엇을, 어디서, 왜 하는지, 하고 나면 무엇이 풀리는지. */
+  detail: text(1500),
+  /** 그대로 실행할 명령. 메시지에 명령이 있을 때만. */
+  command: text(2000).nullable().default(null),
+});
+export type TodoInput = z.output<typeof todoInputSchema>;
+
+/** open: 사람이 할 차례다. done: 사람이 했다고 눌렀다(에이전트에게 알림). dismissed: 사람이 내렸거나 받을 곳이 없어졌다. */
+export const TODO_STATUSES = ["open", "done", "dismissed"] as const;
+
+export const todoSchema = todoInputSchema.extend({
+  id: z.string(),
+  agentId: z.string(),
+  workspaceId: z.string(),
+  projectId: z.string().nullable(),
+  at: z.string(),
+  source: z.enum(["agent", "judge"]),
+  status: z.enum(TODO_STATUSES),
+  /** 사람이 했음을 누를 때 덧붙인 말. */
+  note: z.string().nullable().default(null),
+  closedAt: z.string().nullable().default(null),
+  callId: z.string().nullable().default(null),
+  /** 질문 찾기가 뽑은 에이전트 메시지의 지문. 같은 메시지를 다시 판정해도 두 번 뽑지 않는다. */
+  messageKey: z.string().nullable().default(null),
+});
+export type Todo = z.output<typeof todoSchema>;
+
 /** 상주 코디네이터. 워크스페이스는 요약 에이전트도 쓰므로 코디네이터 세션보다 먼저 생길 수 있다. */
 export const coordinatorSchema = z.object({
   workspaceId: z.string().nullable().default(null),
@@ -230,6 +273,7 @@ export const stateSchema = z.object({
   judgments: z.array(judgmentSchema).default([]),
   facts: z.array(factAnswerSchema).default([]),
   reports: z.array(reportSchema).default([]),
+  todos: z.array(todoSchema).default([]),
   digest: digestSchema.nullable().default(null),
 });
 export type CoordinatorState = z.output<typeof stateSchema>;
@@ -247,6 +291,7 @@ export const EMPTY_STATE: CoordinatorState = {
   judgments: [],
   facts: [],
   reports: [],
+  todos: [],
   digest: null,
 };
 
@@ -347,6 +392,20 @@ export const judgmentReplyRpc = defineRpc({
 export const judgmentDismissRpc = defineRpc({
   name: "judgments.dismiss",
   input: z.object({ agentId: z.string() }),
+  output: z.object({}),
+});
+
+/** 사람이 할 일을 했다고 닫는다. 그 에이전트가 쉴 때 했다고 알린다. note 는 사람이 덧붙인 말(실행 결과 등)이다. */
+export const todoDoneRpc = defineRpc({
+  name: "todos.done",
+  input: z.object({ id: z.string(), note: z.string().default("") }),
+  output: z.object({ delivery: z.enum(["sent", "queued"]) }),
+});
+
+/** 사람이 할 일을 알리지 않고 내린다. 이미 했거나 할 필요가 없을 때. */
+export const todoDismissRpc = defineRpc({
+  name: "todos.dismiss",
+  input: z.object({ id: z.string() }),
   output: z.object({}),
 });
 
@@ -476,6 +535,11 @@ export function decisionTitle(decision: Pick<Decision, "title" | "decision">): s
 /** 화면에 보일 판정. idle 은 사람이 할 일이 없어서 뺀다. */
 export function visibleJudgments(state: CoordinatorState, kind: "question" | "review"): Judgment[] {
   return state.judgments.filter((item) => item.kind === kind);
+}
+
+/** 사람이 할 일 중 아직 하지 않은 것. */
+export function openTodos(state: CoordinatorState): Todo[] {
+  return state.todos.filter((item) => item.status === "open");
 }
 
 /** 사람이 확인할 보고: 닫히지 않은 것. 코디네이터가 verified 로 검토한 보고는 닫혀서 빠진다. */

@@ -1,6 +1,6 @@
 import { type AgentToolContext, defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
-import { type Decision, type DecisionInput, type Report, STOP_KINDS, type WorkRequest, decisionInputSchema, reportInputSchema } from "../shared/model";
+import { type Decision, type DecisionInput, type Report, STOP_KINDS, type Todo, type TodoInput, type WorkRequest, decisionInputSchema, reportInputSchema, todoInputSchema } from "../shared/model";
 import type { PaseoApi } from "./paseo-api";
 import { type StateStore, nextId } from "./store";
 import type { Language } from "../shared/settings";
@@ -8,7 +8,8 @@ import type { Language } from "../shared/settings";
 export const RECORD_DECISION_TOOL = "record_decision";
 export const ADD_FOLLOWUP_TOOL = "add_followup";
 export const REPORT_WORK_TOOL = "report_work";
-export const AGENT_TOOL_NAMES = [RECORD_DECISION_TOOL, ADD_FOLLOWUP_TOOL, REPORT_WORK_TOOL];
+export const REQUEST_ACTION_TOOL = "request_action";
+export const AGENT_TOOL_NAMES = [RECORD_DECISION_TOOL, ADD_FOLLOWUP_TOOL, REPORT_WORK_TOOL, REQUEST_ACTION_TOOL];
 
 /** 플러그인 도구는 daemon 의 "paseo" MCP 서버로 나가서, Claude 에서는 이 접두사가 붙은 이름이 된다. */
 export const PLUGIN_MCP_PREFIX = "mcp__paseo__";
@@ -43,7 +44,7 @@ export function agentInstructions(language: Language | null): string {
  */
 export function decisionLanguageLine(language: Language | null): string {
   const target = language === "ko" ? "Korean" : language === "en" ? "English" : "the language the user writes to you in";
-  return `Write the text of ${RECORD_DECISION_TOOL} (title, decision, why, alternatives, evidence), ${ADD_FOLLOWUP_TOOL} and ${REPORT_WORK_TOOL} in ${target}; the person reads them on screen in that language. Keep code identifiers, file paths, commands and quoted output as they are.`;
+  return `Write the text of ${RECORD_DECISION_TOOL} (title, decision, why, alternatives, evidence), ${ADD_FOLLOWUP_TOOL}, ${REPORT_WORK_TOOL} and ${REQUEST_ACTION_TOOL} in ${target}; the person reads them on screen in that language. Keep code identifiers, file paths, commands and quoted output as they are.`;
 }
 
 const AGENT_INSTRUCTIONS = `## Decision log (Coordinator plugin)
@@ -57,6 +58,8 @@ Give each decision a short title (one line, under 80 characters) that names the 
 Record a decision before you ask the user about it, even when you would ask anyway; the user reviews decisions from this log. The tool answers "continue" or "stop". On "stop", do not implement that decision. Record the other decisions you need first, then ask the user about every stopped decision together, once: with your question tool if you have one (such as AskUserQuestion), otherwise in one short message at the end of your turn. Then wait.
 
 When you notice work outside this request that should be done later, or the user mentions something for later, call ${ADD_FOLLOWUP_TOOL} instead of doing it.
+
+When the user has to do something themselves that you cannot do (run a command that needs their credentials or machine, set a secret or setting, ask a vendor for an account or information, change something in an external console), call ${REQUEST_ACTION_TOOL} once per thing: a one-line title, what to do, where and why, and the exact command when there is one. Say it in your message as well. Do not wait for it: go on with what you can do. You will get a message when the user marks it done.
 
 When you finish what the user asked, or cannot go further without them, call ${REPORT_WORK_TOOL} once before you end your turn: status "done" or "blocked", what you did or what blocks you, and the evidence (tests and commands you ran with their results, files you checked). Mark evidence "verified" only if you checked it. The coordinator compares the report with this conversation, so report only what happened.
 
@@ -110,8 +113,22 @@ export async function recordDecision(store: StateStore, agentId: string, where: 
       status: stop ? "waiting" : "unreviewed",
       reply: null,
       callId,
+      shownAt: null,
     };
     return { state: { ...next, decisions: [...next.decisions, decision] }, result: decision };
+  });
+}
+
+/**
+ * 이 에이전트가 아직 넘기지 않은 멈춘 결정을 사람에게 넘긴 것으로 표시한다. 턴이 끝나거나 질문 창이 뜰 때 부른다. 그때 에이전트는 기록을 마치고
+ * 사람의 답을 기다린다. 이미 넘긴 결정은 시각을 바꾸지 않는다. '먼저 묻기'로 에이전트가 다시 일해도 카드가 다시 접히지 않게 하기 위해서다.
+ */
+export async function handOverDecisions(store: StateStore, agentId: string): Promise<void> {
+  await store.update((state) => {
+    const due = (item: Decision) => item.agentId === agentId && item.status === "waiting" && !item.shownAt;
+    if (!state.decisions.some(due)) return { state, result: undefined };
+    const at = new Date().toISOString();
+    return { state: { ...state, decisions: state.decisions.map((item) => (due(item) ? { ...item, shownAt: at } : item)) }, result: undefined };
   });
 }
 
@@ -160,7 +177,61 @@ export function decisionTools(store: StateStore, context: DecisionContext) {
       return { text: "Report saved for the user. End your turn with a short message as usual." };
     },
   });
-  return [record, followup, report];
+  const action = defineAgentTool({
+    name: REQUEST_ACTION_TOOL,
+    title: "Ask the user to do something",
+    description:
+      "Hand the user something only they can do (run a command, set a secret, request an account, change an external setting): a one-line title, the details (what, where, why, what it unblocks) and the exact command if there is one. It shows as a card until the user marks it done; you get a message then.",
+    input: todoInputSchema,
+    execute: async (input, { agent, paseo }) => {
+      if (agent.parentAgentId) return { text: SUBAGENT_SKIP, isError: true };
+      const where = await context.locate(agent, paseo);
+      if (!where) return { text: "Not recorded: this agent is not in a workspace the coordinator watches. Tell the user in your message.", isError: true };
+      await saveTodo(store, agent.id, where, input, { source: "agent", callId: null });
+      return { text: "Saved for the user. Mention it in your message too, then continue with what you can do. You will get a message when they mark it done." };
+    },
+  });
+  return [record, followup, report, action];
+}
+
+/** 같은 일인지. 질문 찾기가 에이전트가 도구로 남긴 일을 또 뽑거나, 같은 일을 다른 말로 뽑아도 제목이 같으면 한 번만 남긴다. */
+function sameTitle(a: string, b: string): boolean {
+  const norm = (text: string) => text.toLowerCase().replace(/[\s"'`.,:;!?()\[\]]/g, "");
+  return norm(a) === norm(b);
+}
+
+/**
+ * 사람이 할 일을 남긴다. 그 에이전트에 같은 제목의 열린 할 일이 있거나, 같은 callId·messageKey 로 이미 남겼으면 남기지 않고 null 이다.
+ * 확인을 저장하는 자리에서 해야 턴 끝의 다시 기록하기와 질문 찾기가 겹쳐도 한 번만 남는다.
+ */
+export async function saveTodo(
+  store: StateStore,
+  agentId: string,
+  where: { workspaceId: string; projectId: string | null },
+  input: TodoInput,
+  origin: { source: Todo["source"]; callId?: string | null; messageKey?: string | null },
+): Promise<Todo | null> {
+  return store.update((state) => {
+    const mine = state.todos.filter((item) => item.agentId === agentId);
+    if (origin.callId && state.todos.some((item) => item.callId === origin.callId)) return { state, result: null };
+    if (mine.some((item) => item.status === "open" && sameTitle(item.title, input.title))) return { state, result: null };
+    const { state: next, id } = nextId(state, "t");
+    const todo: Todo = {
+      ...input,
+      id,
+      agentId,
+      workspaceId: where.workspaceId,
+      projectId: where.projectId,
+      at: new Date().toISOString(),
+      source: origin.source,
+      status: "open",
+      note: null,
+      closedAt: null,
+      callId: origin.callId ?? null,
+      messageKey: origin.messageKey ?? null,
+    };
+    return { state: { ...next, todos: [...next.todos, todo] }, result: todo };
+  });
 }
 
 /** 에이전트가 남긴 범위 밖의 일. 사람이 추가 요청 목록에서 보내거나 버린다. 같은 callId 를 이미 저장했으면 false. */

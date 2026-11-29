@@ -7,7 +7,7 @@ import { lastAssistantText, previewBucket } from "../client/agent-preview";
 import { attentionCards, classifierFor, factsOf, forPerson, inboxGroups, oldestFirstBy, reactionCount, sameFacts, toDirectory } from "../client/attention";
 import { decisionBadges, reportBadges, reviewBadges, summaryBadges } from "../client/card-badges";
 import { boardCells, indexDecisions, pullRequestState, rowColumn, signals, sortRows, unexplainedFiles } from "../client/board";
-import { asksForStopped, errorHeadline, summaryForError, summaryForStopped } from "../client/card-summaries";
+import { asksForStopped, errorHeadline, handedOver, summaryForError, summaryForStopped } from "../client/card-summaries";
 import { toAgentRef, toWorkspaceRef } from "../client/refs";
 import { breakSentences } from "../client/sentences";
 import { openRequestCounts, pickRecipient, requestsByWorkspace } from "../client/requests";
@@ -38,6 +38,7 @@ function decision(patch: Partial<Decision>): Decision {
     status: "unreviewed",
     reply: null,
     callId: null,
+    shownAt: null,
     ...patch,
   };
 }
@@ -188,6 +189,24 @@ test("a stopped card shows only the summary and questions that are about its dec
   assert.equal(summaryForError(stateWith({ summaries: [older] }), "a1", "2026-11-27T09:02:00Z"), null);
 });
 
+test("a stopped card stays folded while the agent is still recording, until its turn ends or a question window opens", () => {
+  const recording = [decision({ status: "waiting" }), decision({ status: "waiting" })];
+  assert.equal(handedOver(recording, "running", false), false);
+  assert.equal(handedOver(recording, "initializing", false), false);
+  // 에이전트를 아직 읽지 못했으면 일하는 중으로 본다. 읽은 뒤에 접히면 카드가 바뀐 것처럼 보인다.
+  assert.equal(handedOver(recording, null, false), false);
+  assert.equal(handedOver(recording, "running", true), true);
+  // 서버가 넘긴 결정은 에이전트가 '먼저 묻기'에 답하느라 다시 일해도 펼친 채로 둔다.
+  const shown = recording.map((item) => ({ ...item, shownAt: "2026-11-27T10:00:00Z" }));
+  assert.equal(handedOver(shown, "running", false), true);
+  // 넘긴 뒤 새로 기록한 결정이 있으면 그 턴이 끝날 때까지 다시 접는다.
+  assert.equal(handedOver([shown[0]!, decision({ status: "waiting" })], "running", false), false);
+  // 넘긴 표시가 없어도 에이전트가 쉬거나 멈췄으면 펼친다(이전 기록, 플러그인 재시작).
+  assert.equal(handedOver(recording, "idle", false), true);
+  assert.equal(handedOver(recording, "error", false), true);
+  assert.equal(handedOver(recording, "closed", false), true);
+});
+
 test("card preview: the last assistant reply on one line, and a running agent re-reads at most every 30 seconds", () => {
   const page = {
     error: null,
@@ -257,7 +276,7 @@ test("badge and inbox: coordinator questions count once per agent, reviews and r
   assert.deepEqual(groups.reports.map((item) => item.id), ["w1r"]);
 });
 
-test("sub-agent decisions, judgments and reports stay out of the inbox and the badge", () => {
+test("sub-agent decisions, judgments, reports and tasks stay out of the inbox and the badge", () => {
   const sub = decision({ agentId: "sub", status: "waiting" });
   const own = decision({ agentId: "parent", status: "waiting" });
   const report = { id: "r1", agentId: "sub", workspaceId: "w1", projectId: "p1", at: "t", status: "done" as const, summary: "s", evidence: [], files: [], review: null, closed: false, callId: null };
@@ -266,6 +285,13 @@ test("sub-agent decisions, judgments and reports stay out of the inbox and the b
   assert.deepEqual(inboxGroups(shown).stopped.map(([agentId]) => agentId), ["parent"]);
   assert.equal(inboxGroups(shown).reports.length, 0);
   assert.equal(reactionCount(shown, [], directoryOf({})), 1);
+  // 사람이 할 일도 하위 에이전트 것은 올리지 않는다. 부모 것은 확인 필요에 오르지만 배지에 세지 않는다.
+  const todo = (id: string, agentId: string, status: "open" | "done") => ({
+    id, agentId, workspaceId: "w1", projectId: "p1", at: "t", title: id, detail: "d", command: null, source: "agent" as const, status, note: null, closedAt: null, callId: null, messageKey: null,
+  });
+  const withTodos = forPerson(stateWith({ todos: [todo("t1", "sub", "open"), todo("t2", "parent", "open"), todo("t3", "parent", "done")] }), new Set(["sub"]));
+  assert.deepEqual(inboxGroups(withTodos).todos.map((item) => item.id), ["t2"]);
+  assert.equal(reactionCount(withTodos, [], directoryOf({})), 0);
   // 하위 에이전트가 없으면 상태를 그대로 쓴다.
   assert.equal(forPerson(state, new Set()), state);
 });

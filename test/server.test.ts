@@ -8,10 +8,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { ANSWERED_IN_QUESTION_WINDOW, type DecisionInput, composeAnswer, openReports, readAnswer } from "../shared/model";
 import { Actions, answerFromQuestion } from "../server/actions";
-import { agentInstructions, decisionTools, parentOf, recordDecision, relativeTo, saveReport, saveSuggestion, shouldStop } from "../server/agent-tools";
+import { agentInstructions, decisionTools, handOverDecisions, parentOf, recordDecision, relativeTo, saveReport, saveSuggestion, saveTodo, shouldStop } from "../server/agent-tools";
 import { outputLanguage } from "../shared/settings";
 import { readError } from "../shared/errors";
-import { MESSAGE_SEPARATOR, answerMessage, describeSentMessage, askMessage, readSentMessage, redoMessage, requestMessage, revertMessage } from "../shared/messages";
+import { MESSAGE_SEPARATOR, answerMessage, describeSentMessage, askMessage, readSentMessage, redoMessage, requestMessage, revertMessage, todoDoneMessage } from "../shared/messages";
 import { AgentGoneError, Outbox } from "../server/outbox";
 import { replayLostCalls } from "../server/replay";
 import type { PaseoApi } from "../server/paseo-api";
@@ -117,6 +117,27 @@ test("recorded decisions get numbers and a status from the stop rule", async () 
   assert.deepEqual(first.files, ["test/store.test.js"]);
   assert.equal(second.status, "waiting");
   assert.equal(second.number, first.number + 1);
+});
+
+test("handing over marks only that agent's stopped decisions, once", async () => {
+  const store = await tempStore();
+  const stopped = await recordDecision(store, "a1", where, { ...base, kind: "api" });
+  const ongoing = await recordDecision(store, "a1", where, base);
+  const other = await recordDecision(store, "a2", where, { ...base, kind: "api" });
+  assert.equal(stopped.shownAt, null);
+  await handOverDecisions(store, "a1");
+  const first = (await store.read()).decisions;
+  const at = first.find((item) => item.id === stopped.id)?.shownAt;
+  assert.ok(at);
+  assert.equal(first.find((item) => item.id === ongoing.id)?.shownAt, null);
+  assert.equal(first.find((item) => item.id === other.id)?.shownAt, null);
+  // 넘긴 뒤 새로 기록한 결정만 다음 넘기기에서 표시된다. 이미 넘긴 결정의 시각은 그대로다.
+  const later = await recordDecision(store, "a1", where, { ...base, kind: "ux" });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await handOverDecisions(store, "a1");
+  const second = (await store.read()).decisions;
+  assert.equal(second.find((item) => item.id === stopped.id)?.shownAt, at);
+  assert.ok(second.find((item) => item.id === later.id)?.shownAt);
 });
 
 test("answering sends every stopped decision of the agent in one message", async () => {
@@ -852,13 +873,15 @@ test("a turn that ends with no card is judged by a one-off agent that only makes
 
 test("auto judgment skips sessions with a card and drops a judgment the conversation outran", async () => {
   const answer = { kind: "review", question: null, recommendation: null, reason: null, needsInput: null, check: "PR 을 열어 보세요.", options: [] };
-  // 멈춘 결정이 있으면 판정 에이전트를 띄우지도 않는다.
+  // 멈춘 결정이 있으면 판정하지 않는다. 사람에게 맡긴 일만 뽑는다.
   {
     const { store, created, judge, fake } = await judgeSetup([{ id: "a1", workspaceId: "w1" }], answer);
     await recordDecision(store, "a1", where, { ...base, kind: "api" });
     judge.request(fake.paseo, "a1");
     await judge.idle();
-    assert.equal(created.length, 0);
+    assert.equal(created.length, 1);
+    assert.match(created[0]!.prompt ?? "", /list what it handed the person/);
+    assert.equal((await store.read()).judgments.length, 0);
   }
   // 판정하는 동안 대화가 바뀌면 버린다.
   {
@@ -870,6 +893,62 @@ test("auto judgment skips sessions with a card and drops a judgment the conversa
     assert.equal(created.length, 1);
     assert.equal((await store.read()).judgments.length, 0);
   }
+});
+
+test("the question finder saves what the agent's last message hands the person, even when another card exists, once per message", async () => {
+  const todo = { title: "cron secret 재등록", detail: "DEV 의 GIFTTO_CRON_SECRET 이 파일 값과 달라 sync 가 401 을 냅니다.", command: "supabase secrets set GIFTTO_CRON_SECRET=..." };
+  const answer = { kind: "idle", question: null, recommendation: null, reason: null, needsInput: null, check: null, options: [], todos: [todo] };
+  const { store, created, judge, fake } = await judgeSetup([{ id: "a1", workspaceId: "w1", status: "running" }], answer);
+  fake.timeline.a1 = "아직 필요한 조치: cron secret 재등록";
+  await recordDecision(store, "a1", where, { ...base, kind: "api" });
+  judge.request(fake.paseo, "a1");
+  await judge.idle();
+  const [saved] = (await store.read()).todos;
+  assert.equal(saved!.title, todo.title);
+  assert.equal(saved!.command, todo.command);
+  assert.equal(saved!.source, "judge");
+  assert.equal(saved!.workspaceId, "w1");
+  // 판정은 남기지 않고 에이전트에게 말도 걸지 않는다.
+  assert.equal((await store.read()).judgments.length, 0);
+  assert.equal(fake.sent.length, 0);
+  // 같은 메시지를 다시 보면 질문 찾기 에이전트를 띄우지 않는다.
+  judge.request(fake.paseo, "a1");
+  await judge.idle();
+  assert.equal(created.length, 1);
+  assert.equal((await store.read()).todos.length, 1);
+  // 다음 메시지에서는 이미 목록에 있는 일을 알려 주고, 같은 제목은 다시 남기지 않는다.
+  fake.timeline.a1 = "secret 을 등록해 주시면 sync 를 다시 돌리겠습니다.";
+  judge.request(fake.paseo, "a1");
+  await judge.idle();
+  assert.equal(created.length, 2);
+  assert.match(created[1]!.prompt ?? "", /- cron secret 재등록/);
+  assert.equal((await store.read()).todos.length, 1);
+});
+
+test("a person's task: one open task per title, done tells the agent once, dismiss closes silently", async () => {
+  const { store, deps, fake } = await boardSetup([{ id: "a1", workspaceId: "w1" }]);
+  const input = { title: "Register the cron secret", detail: "Sync fails with 401.", command: "supabase secrets set X=1" };
+  const first = await saveTodo(store, "a1", where, input, { source: "agent" });
+  assert.ok(first);
+  assert.equal(await saveTodo(store, "a1", where, { ...input, title: "register the cron secret." }, { source: "judge" }), null);
+  const actions = new Actions(store, deps.outbox);
+  await actions.doneTodo(fake.paseo, first.id, "Done, sync passed");
+  assert.equal(fake.sent.length, 1);
+  assert.deepEqual(readSentMessage(fake.sent[0]!.text), [{ kind: "todoDone", title: input.title, note: "Done, sync passed" }]);
+  assert.equal((await store.read()).todos[0]!.status, "done");
+  await assert.rejects(actions.doneTodo(fake.paseo, first.id, ""), (error) => readError(error).code === "todoClosed");
+  // 닫힌 뒤에는 같은 제목을 다시 남길 수 있다.
+  const second = await saveTodo(store, "a1", where, input, { source: "agent", callId: "c1" });
+  assert.ok(second);
+  assert.equal(await saveTodo(store, "a1", where, { ...input, title: "Other" }, { source: "agent", callId: "c1" }), null);
+  await actions.dismissTodo(second.id);
+  assert.equal(fake.sent.length, 1);
+  assert.equal((await store.read()).todos[1]!.status, "dismissed");
+});
+
+test("the done message reads back with and without a note", () => {
+  assert.deepEqual(readSentMessage(todoDoneMessage("Set the secret", null)), [{ kind: "todoDone", title: "Set the secret", note: null }]);
+  assert.equal(describeSentMessage(todoDoneMessage("Set the secret", "ok")), "[did what the agent asked] Set the secret. Note: ok");
 });
 
 test("a judgment missing the fields of its kind is rejected", () => {

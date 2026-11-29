@@ -25,7 +25,7 @@ import { formatAgo } from "./time";
 import { CtaButton, ErrorLine, ExpandableText, Fold, InstructionBox, Lines, Muted, RADIUS, SPACE, TextBox, type ViewContext, cardPadding, lineHeight } from "./ui";
 
 /** 카드 머리에 쓸 에이전트. 판정과 보고는 에이전트 id 만 갖고 있어서 이름과 위치를 Paseo 에서 읽는다. */
-function useCardAgent(agentId: string, workspaceId: string, since: string, ctx: ViewContext): CardAgent {
+export function useCardAgent(agentId: string, workspaceId: string, since: string, ctx: ViewContext): CardAgent {
   const agent = useAgent(toAgentRef(ctx.hostId, agentId), (a) => ({ title: a.title, hostId: a.hostId, workspaceId: a.workspaceId }));
   return {
     agentId,
