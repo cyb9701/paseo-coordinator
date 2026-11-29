@@ -5,7 +5,7 @@ import { Pressable, Text, View } from "react-native";
 import { type Decision, decisionTitle, fileDiffRpc, readAnswer } from "../shared/model";
 import { breakSentences } from "./sentences";
 import { formatAgo } from "./time";
-import { Chip, CodeBox, CtaButton, ErrorLine, Muted, Row, type ViewContext } from "./ui";
+import { Chip, CodeBox, CtaButton, ErrorLine, Muted, Row, type ViewContext, SPACE } from "./ui";
 
 function kindColor(decision: Decision, ctx: ViewContext): string {
   if (decision.stop) return ctx.theme.colors.statusDanger;
@@ -40,10 +40,10 @@ export function FileDiffs({ workspaceId, files, ctx }: { workspaceId: string; fi
   if (query.isPending) return <Muted text={ctx.t("common.loading")} ctx={ctx} />;
   if (query.error) return <ErrorLine error={query.error} ctx={ctx} />;
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: SPACE.md }}>
       {query.data.base ? <Muted text={ctx.t("decision.diffBase", { base: query.data.base })} ctx={ctx} /> : null}
       {query.data.files.map((file) => (
-        <View key={file.path} style={{ gap: 4 }}>
+        <View key={file.path} style={{ gap: SPACE.xs }}>
           <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.meta, fontWeight: "600" }}>
             {file.path}
           </Text>
@@ -63,7 +63,7 @@ export function DiffToggle({ workspaceId, files, ctx }: { workspaceId: string; f
   const [open, setOpen] = useState(false);
   if (!files.length) return null;
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: SPACE.md }}>
       <View style={{ flexDirection: "row" }}>
         <CtaButton
           size="sm"
@@ -100,7 +100,7 @@ export function DecisionDetails({ decision, ctx }: { decision: Decision; ctx: Vi
     </Text>
   );
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: SPACE.md }}>
       <Row label={ctx.t("decision.what")} ctx={ctx}>
         <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: Math.round(ctx.fonts.body * 1.45) }}>
           {breakSentences(decision.decision)}
@@ -174,11 +174,11 @@ export function DecisionRow({ decision, ctx, actions, showStatus = true }: { dec
     onPress: () => setOpen((value) => !value),
   };
   return (
-    <View style={{ borderTopWidth: 1, borderColor: ctx.theme.colors.border, paddingVertical: 8, gap: 8 }}>
+    <View style={{ borderTopWidth: 1, borderColor: ctx.theme.colors.border, paddingVertical: SPACE.md, gap: SPACE.md }}>
       {ctx.compact ? (
-        <View style={{ gap: 8 }}>
-          <Pressable {...pressProps} style={{ gap: 4 }}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+        <View style={{ gap: SPACE.md }}>
+          <Pressable {...pressProps} style={{ gap: SPACE.xs }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
               {chips}
               {meta}
             </View>
@@ -187,8 +187,8 @@ export function DecisionRow({ decision, ctx, actions, showStatus = true }: { dec
           {actions}
         </View>
       ) : (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Pressable {...pressProps} style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.md }}>
+          <Pressable {...pressProps} style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE.md }}>
             {chips}
             {title}
             {meta}

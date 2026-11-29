@@ -7,7 +7,7 @@ import { lastAssistantText, previewBucket } from "./agent-preview";
 import { type ColumnKey, columnColor, isVisibleAgent, stateColor } from "./agent-state";
 import { useClassifier } from "./pending-store";
 import { formatAgo } from "./time";
-import { CtaButton, type ViewContext } from "./ui";
+import { CtaButton, type ViewContext, SPACE, RADIUS } from "./ui";
 
 /** 카드 본문에 보일 마지막 어시스턴트 응답. 사람이 카드만 보고 무슨 일이 있었는지 알 수 있게 한다. */
 function useLastAssistantText(agent: AgentRef, bucket: string | null) {
@@ -34,12 +34,12 @@ function SubSessions({ parentId, ctx }: { parentId: string; ctx: ViewContext }) 
   if (children.length === 0) return null;
   const summary = ctx.t("card.subSessions", { count: children.length });
   return (
-    <View style={{ borderTopWidth: 1, borderColor: ctx.theme.colors.border, paddingTop: 6, gap: 4 }}>
+    <View style={{ borderTopWidth: 1, borderColor: ctx.theme.colors.border, paddingTop: SPACE.sm, gap: SPACE.xs }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${summary} ${open ? ctx.t("card.collapse") : ctx.t("card.expand")}`}
         onPress={() => setOpen((value) => !value)}
-        style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 2 }}
+        style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, paddingVertical: SPACE.xxs }}
       >
         <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{open ? "▾" : "▸"}</Text>
         <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{summary}</Text>
@@ -63,7 +63,7 @@ function SubSessionRow({ agentRef, ctx }: { agentRef: AgentRef; ctx: ViewContext
   const state = classify.state(agent);
   const title = agent.title ?? ctx.t("common.untitledAgent");
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 16 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.md, paddingLeft: SPACE.xl }}>
       <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: stateColor(state, ctx.theme) }} />
       <Text numberOfLines={1} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.meta, flex: 1 }}>
         {title}
@@ -127,10 +127,10 @@ export function AgentCard({
         borderColor: ctx.theme.colors.border,
         borderLeftWidth: 3,
         borderLeftColor: color,
-        borderRadius: 8,
+        borderRadius: RADIUS.md,
         backgroundColor: ctx.theme.colors.surface1,
-        padding: 10,
-        gap: 6,
+        padding: SPACE.lg,
+        gap: SPACE.sm,
       }}
     >
       {workspaceLabel ? (
@@ -138,7 +138,7 @@ export function AgentCard({
           {workspaceLabel}
         </Text>
       ) : null}
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE.md }}>
         <Text numberOfLines={2} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, fontWeight: "600", flex: 1 }}>
           {agent.parentAgentId ? `↳ ${title}` : title}
         </Text>
@@ -152,7 +152,7 @@ export function AgentCard({
       {decisions.unreviewed ? (
         <Text style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta }}>{ctx.t("card.decisionsUnreviewed", { count: decisions.unreviewed })}</Text>
       ) : null}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.md }}>
         <Text numberOfLines={1} style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, flex: 1 }}>
           {`${formatAgo(agent.lastActivityAt, ctx.now, ctx.t)} · ${agent.model ? `${agent.provider} / ${agent.model}` : agent.provider}`}
         </Text>

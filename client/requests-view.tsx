@@ -9,7 +9,7 @@ import { toAgentRef, toWorkspaceRef } from "./refs";
 import { isOpenRequest, pickRecipient, requestsByWorkspace } from "./requests";
 import { breakSentences } from "./sentences";
 import { formatAgo } from "./time";
-import { Card, ChoiceBox, CtaButton, ErrorLine, Muted, SectionHeader, TextBox, type ViewContext } from "./ui";
+import { Card, ChoiceBox, CtaButton, ErrorLine, Muted, SectionHeader, TextBox, type ViewContext, SPACE } from "./ui";
 
 /** 이 워크스페이스에서 요청을 받을 수 있는 에이전트. 최근에 일한 순서다. 닫힌 세션과 helper 는 뺀다. */
 function useWorkspaceAgents(workspaceId: string, ctx: ViewContext) {
@@ -33,7 +33,7 @@ function AgentPicker({ workspaceId, value, onChange, ctx }: { workspaceId: strin
   // 하나뿐이면 고를 것이 없다. 보내기 버튼에 받을 에이전트 이름이 적힌다.
   if (agents.length === 1) return null;
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm }}>
       {agents.slice(0, 8).map((ref) => (
         <AgentChoice key={ref.key} agent={ref} selected={chosen === ref.id} onPress={() => onChange(ref.id)} ctx={ctx} />
       ))}
@@ -62,10 +62,10 @@ export function RequestComposer({ workspaceId, onDone, ctx }: { workspaceId: str
   // 받을 에이전트가 없으면 빈 id 의 ref 라 아무것도 찾지 않는다. 그때 버튼은 이름 없이 그린다.
   const name = useAgent(toAgentRef(ctx.hostId, target ?? ""), (a) => a.title);
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: SPACE.md }}>
       <AgentPicker workspaceId={workspaceId} value={agentId} onChange={setAgentId} ctx={ctx} />
       <TextBox value={text} onChange={setText} placeholder={ctx.t("requests.placeholder")} ctx={ctx} minHeight={56} />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
         <CtaButton
           label={target ? ctx.t("requests.sendTo", { name: name ?? ctx.t("common.untitledAgent") }) : ctx.t("requests.send")}
           tone="primary"
@@ -101,8 +101,8 @@ function RequestRow({ request, ctx }: { request: WorkRequest; ctx: ViewContext }
   const color =
     request.status === "queued" ? ctx.theme.colors.accent : request.status === "suggested" ? ctx.theme.colors.statusWarning : ctx.theme.colors.foregroundMuted;
   return (
-    <View style={{ gap: 6, paddingVertical: 8, borderTopWidth: 1, borderColor: ctx.theme.colors.border }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+    <View style={{ gap: SPACE.sm, paddingVertical: SPACE.md, borderTopWidth: 1, borderColor: ctx.theme.colors.border }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
         <Text style={{ color, fontSize: ctx.fonts.meta, fontWeight: "600" }}>{status}</Text>
         <View style={{ flex: 1 }} />
         <Muted text={formatAgo(request.at, ctx.now, ctx.t)} ctx={ctx} />
@@ -116,8 +116,8 @@ function RequestRow({ request, ctx }: { request: WorkRequest; ctx: ViewContext }
         </View>
       ) : null}
       {request.status === "suggested" ? (
-        <View style={{ gap: 8 }}>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <View style={{ gap: SPACE.md }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.md }}>
             <CtaButton label={ctx.t("requests.sendSuggestion")} tone="primary" disabled={!target || send.isPending} theme={ctx.theme} onPress={() => (agents.length > 1 && !picking ? setPicking(true) : send.mutate())} />
             <CtaButton label={ctx.t("requests.dismiss")} disabled={dismiss.isPending} theme={ctx.theme} onPress={() => dismiss.mutate()} />
           </View>
@@ -138,7 +138,7 @@ function WorkspaceRequests({ workspaceId, requests, ctx }: { workspaceId: string
   const sent = requests.filter((item) => item.status === "sent").slice(-10).reverse();
   return (
     <Card color={open.some((item) => item.status === "suggested") ? ctx.theme.colors.statusWarning : ctx.theme.colors.accent} ctx={ctx}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
         {workspace ? <Muted text={workspace.project} ctx={ctx} /> : null}
         <Text style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, fontWeight: "600", flexShrink: 1 }}>{workspace?.name ?? ctx.t("requests.closedWorkspace")}</Text>
         <View style={{ flex: 1 }} />
@@ -182,11 +182,11 @@ function WorkspacePickerComposer({ onClose, ctx }: { onClose(): void; ctx: ViewC
   const workspaces = useWorkspaces({ hosts: [ctx.hostId], where: (w) => !w.background && !w.archivingAt && w.id !== home, orderBy: ["lastPromptAt", "desc"] });
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: SPACE.md }}>
       <View style={{ flexDirection: "row" }}>
         <CtaButton size="sm" label={ctx.t("common.closeInstruct")} theme={ctx.theme} onPress={onClose} />
       </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm }}>
         {workspaces.slice(0, 16).map((ref) => (
           <WorkspaceChoice key={ref.key} workspace={ref} selected={workspaceId === ref.id} onPress={() => setWorkspaceId(ref.id)} ctx={ctx} />
         ))}
@@ -211,7 +211,7 @@ export function RequestsView({ ctx }: { ctx: ViewContext }) {
   const order = requestsByWorkspace(state?.requests ?? []);
   const open = order.flatMap(([, items]) => items.filter(isOpenRequest));
   return (
-    <View style={{ gap: 16, maxWidth: 880 }}>
+    <View style={{ gap: SPACE.xl, maxWidth: 880 }}>
       <SectionHeader title={ctx.t("requests.title")} count={open.length} hint={ctx.t("requests.hint")} ctx={ctx} />
       <NewRequest ctx={ctx} />
       {order.length === 0 ? <Muted text={ctx.t("requests.empty")} ctx={ctx} /> : null}

@@ -5,7 +5,7 @@ import { type Summary, summarizeRpc } from "../shared/model";
 import { useT } from "./i18n";
 import { breakSentences } from "./sentences";
 import { formatAgo } from "./time";
-import { Body, CtaButton, ErrorLine, Lines, Muted, Row, type ViewContext } from "./ui";
+import { Body, CtaButton, ErrorLine, Lines, Muted, Row, type ViewContext, SPACE, RADIUS } from "./ui";
 
 const STUCK_MS = 7 * 60_000;
 
@@ -22,7 +22,7 @@ export function SummaryBlock({ summary, agentId, ctx }: { summary: Summary | nul
   );
   if (!summary) {
     return (
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
         {again(ctx.t("summary.request"))}
         <Muted text={ctx.t("summary.requestHint")} ctx={ctx} />
         <ErrorLine error={request.error} ctx={ctx} />
@@ -33,7 +33,7 @@ export function SummaryBlock({ summary, agentId, ctx }: { summary: Summary | nul
   if (summary.status === "running" && ctx.now - Date.parse(summary.at) < STUCK_MS) return <Muted text={ctx.t("summary.running")} ctx={ctx} />;
   if (summary.status === "running") {
     return (
-      <View style={{ gap: 6 }}>
+      <View style={{ gap: SPACE.sm }}>
         <Muted text={ctx.t("summary.stuck")} ctx={ctx} />
         <View style={{ flexDirection: "row" }}>{again(ctx.t("summary.retry"))}</View>
       </View>
@@ -41,7 +41,7 @@ export function SummaryBlock({ summary, agentId, ctx }: { summary: Summary | nul
   }
   if (summary.status === "failed" || !summary.result) {
     return (
-      <View style={{ gap: 6 }}>
+      <View style={{ gap: SPACE.sm }}>
         <Muted text={ctx.t("summary.failed", { message: summary.error ?? "" })} ctx={ctx} />
         <View style={{ flexDirection: "row" }}>{again(ctx.t("summary.retry"))}</View>
         <ErrorLine error={request.error} ctx={ctx} />
@@ -52,15 +52,15 @@ export function SummaryBlock({ summary, agentId, ctx }: { summary: Summary | nul
   return (
     <View
       style={{
-        gap: 10,
-        padding: 12,
-        borderRadius: 8,
+        gap: SPACE.lg,
+        padding: SPACE.lg,
+        borderRadius: RADIUS.md,
         borderWidth: 1,
         borderColor: ctx.theme.colors.border,
         backgroundColor: ctx.theme.colors.surface0,
       }}
     >
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
         <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, fontWeight: "600" }}>{ctx.t("summary.title")}</Text>
         <Muted text={formatAgo(summary.at, ctx.now, ctx.t)} ctx={ctx} />
         <View style={{ flex: 1 }} />
@@ -79,7 +79,7 @@ export function SummaryBlock({ summary, agentId, ctx }: { summary: Summary | nul
       ) : null}
       {result.watchOut.length ? (
         <Row label={ctx.t("summary.watchOut")} ctx={ctx}>
-          <View style={{ gap: 4 }}>
+          <View style={{ gap: SPACE.xs }}>
             {result.watchOut.map((item, index) => (
               <Text key={index} selectable style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.body }}>
                 {breakSentences(`⚠ ${item}`)}

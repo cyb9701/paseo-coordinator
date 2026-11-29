@@ -7,7 +7,7 @@ import { Text, View } from "react-native";
 import { type CoordinatorSettings, OUTPUT_LANGUAGES, coordinatorSettings } from "../shared/settings";
 import { DEFAULT_CONTENT_SIZE, DEFAULT_INTERFACE_SIZE, FONT_SIZE_RANGE, displaySettings, useFonts } from "./fonts";
 import type { T } from "./i18n";
-import { ChoiceBox, CtaButton } from "./ui";
+import { ChoiceBox, CtaButton, SPACE, RADIUS } from "./ui";
 
 interface ModelOption {
   /** provider/model. agents.create 와 설정 값이 쓰는 형식이다. */
@@ -53,8 +53,8 @@ function useModelCatalog(hostId: string) {
 function Block({ title, hint, children, theme }: { title: string; hint?: string; children: ReactNode; theme: PluginTheme }) {
   const fonts = useFonts();
   return (
-    <View style={{ gap: 10, padding: 16, borderRadius: 10, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
-      <View style={{ gap: 4 }}>
+    <View style={{ gap: SPACE.lg, padding: SPACE.xl, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
+      <View style={{ gap: SPACE.xs }}>
         <Text style={{ color: theme.colors.foreground, fontSize: fonts.heading, fontWeight: "600" }}>{title}</Text>
         {hint ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: fonts.meta }}>{hint}</Text> : null}
       </View>
@@ -64,7 +64,7 @@ function Block({ title, hint, children, theme }: { title: string; hint?: string;
 }
 
 function Wrap({ children }: { children: ReactNode }) {
-  return <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{children}</View>;
+  return <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.md }}>{children}</View>;
 }
 
 function Note({ text, color }: { text: string; color: string }) {
@@ -81,8 +81,8 @@ function ProjectChoice({ projectRef, selected, onToggle, theme }: { projectRef: 
 function Stepper({ name, hint, value, onChange, theme, t }: { name: string; hint: string; value: number; onChange(next: number): void; theme: PluginTheme; t: T }) {
   const fonts = useFonts();
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-      <View style={{ minWidth: 160, gap: 2 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.lg, flexWrap: "wrap" }}>
+      <View style={{ minWidth: 160, gap: SPACE.xxs }}>
         <Text style={{ color: theme.colors.foreground, fontSize: fonts.label }}>{name}</Text>
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: fonts.meta }}>{hint}</Text>
       </View>
@@ -112,7 +112,7 @@ function ModelPicker({
   const fonts = useFonts();
   const current = models.find((model) => model.value === value);
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: SPACE.lg }}>
       {models.length > 0 && !current ? <Note text={t("settings.modelMissing", { model: value })} color={theme.colors.statusWarning} /> : null}
       <Wrap>
         {models.map((model) => (
@@ -127,7 +127,7 @@ function ModelPicker({
         ))}
       </Wrap>
       {current && current.efforts.length > 0 ? (
-        <View style={{ gap: 6 }}>
+        <View style={{ gap: SPACE.sm }}>
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: fonts.meta }}>{t("settings.effort")}</Text>
           <Wrap>
             <ChoiceBox label={t("settings.effortDefault")} selected={effort === null} onPress={() => onChange({ model: value, effort: null })} theme={theme} />
@@ -181,7 +181,7 @@ export function SettingsView({ theme, hostId, t }: { theme: PluginTheme; hostId:
   if (settings.status === "error") return <Note text={t("settings.loadFailed", { message: settings.error })} color={theme.colors.statusDanger} />;
   if (settings.status === "invalid") {
     return (
-      <View style={{ gap: 12 }}>
+      <View style={{ gap: SPACE.lg }}>
         <Note text={t("settings.invalid", { message: settings.error })} color={theme.colors.statusDanger} />
         <View style={{ flexDirection: "row" }}>
           <CtaButton label={t("settings.reset")} tone="primary" theme={theme} onPress={() => void settings.reset()} />
@@ -202,12 +202,12 @@ export function SettingsView({ theme, hostId, t }: { theme: PluginTheme; hostId:
   };
 
   return (
-    <View style={{ gap: 16, maxWidth: 880 }}>
+    <View style={{ gap: SPACE.xl, maxWidth: 880 }}>
       <Text style={{ color: theme.colors.foreground, fontSize: fonts.title, fontWeight: "600" }}>{t("settings.title")}</Text>
 
       <Block title={t("settings.projects")} hint={t("settings.projectsHint")} theme={theme}>
         {projects.length === 0 ? <Note text={t("settings.noProjects")} color={theme.colors.foregroundMuted} /> : null}
-        <View style={{ gap: 6 }}>
+        <View style={{ gap: SPACE.sm }}>
           {projects.map((ref) => (
             <ProjectChoice
               key={ref.key}
@@ -267,7 +267,7 @@ export function SettingsView({ theme, hostId, t }: { theme: PluginTheme; hostId:
 
       <FontSizeBlock theme={theme} t={t} />
 
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
         <CtaButton label={settings.saving ? t("settings.saving") : t("settings.save")} tone="primary" disabled={!dirty || settings.saving} theme={theme} onPress={() => void save()} />
         <CtaButton label={t("settings.revert")} disabled={!dirty || settings.saving} theme={theme} onPress={() => setDraft(ready.values)} />
         <CtaButton label={t("settings.reset")} disabled={settings.saving} theme={theme} onPress={() => void settings.reset()} />

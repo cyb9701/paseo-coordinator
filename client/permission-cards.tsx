@@ -1,13 +1,15 @@
 import type { AgentRef } from "@getpaseo/plugin/client";
-import { useAgent, usePaseo, useRpc, useWorkspace } from "@getpaseo/plugin/client";
+import { useAgent, usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { sendInstructionRpc } from "../shared/model";
+import { CONTINUE_MESSAGE } from "../shared/messages";
+import type { BadgeSpec } from "./card-badges";
 import { useCoordinatorState } from "./coordinator-state";
 import { attentionCards } from "./attention";
-import { summaryForError } from "./card-summaries";
-import { toAgentRef, toWorkspaceRef } from "./refs";
+import { errorHeadline, summaryForError } from "./card-summaries";
+import { toAgentRef } from "./refs";
 import { usePending } from "./pending-store";
 import {
   type PermissionAction,
@@ -18,6 +20,7 @@ import {
   actionResponse,
   decisionPrompt,
   instructionResponse,
+  isDestructiveCommand,
   isQuestionAnswered,
   planText,
   questionItems,
@@ -25,11 +28,10 @@ import {
   requestActions,
   toolFacts,
 } from "./permissions";
-import { CardTop } from "./project-chip";
+import { AnswerRow, type CardKind, type CardTopProps, InboxCard } from "./project-chip";
 import { SummaryBlock } from "./summary-view";
 import { breakSentences } from "./sentences";
-import { formatAgo } from "./time";
-import { Card, Chip, CodeBox, CtaButton, ErrorLine, Fold, InstructionBox, type ViewContext } from "./ui";
+import { CodeBox, CtaButton, ErrorLine, ExpandableText, Fold, InstructionBox, SPACE, TextBox, type ViewContext, RADIUS } from "./ui";
 
 export interface CardAgent {
   agentId: string;
@@ -39,27 +41,18 @@ export interface CardAgent {
   since: string;
 }
 
-/** 카드 머리: 종류와 기다린 시간, 프로젝트 › 워크스페이스, 에이전트. 여러 워크스페이스의 카드가 섞여도 어디 일인지 바로 보이게 한다. */
-export function CardHead({ kind, color, agent, ctx }: { kind: string; color: string; agent: CardAgent; ctx: ViewContext }) {
-  return (
-    <CardTop
-      kind={kind}
-      color={color}
-      workspaceId={agent.workspaceId}
-      hostId={agent.hostId}
-      right={ctx.t("time.waiting", { ago: formatAgo(agent.since, ctx.now, ctx.t) })}
-      subtitle={ctx.t("card.agentLine", { name: agent.title })}
-      ctx={ctx}
-    />
-  );
+/** 한 에이전트의 카드 머리. 위치와 에이전트 이름, 기다린 시간은 머리가 그리고, 카드는 종류와 정할 것만 고른다. */
+export function agentHead(kind: CardKind, title: string, agent: CardAgent, extra?: { badges?: readonly BadgeSpec[]; extra?: string | null; color?: string }): CardTopProps {
+  return { kind, title, workspaceId: agent.workspaceId, hostId: agent.hostId, agentName: agent.title, since: agent.since, ...extra };
 }
 
-export function OpenAgentButton({ agent, ctx, primary = false }: { agent: Pick<CardAgent, "agentId" | "hostId">; ctx: ViewContext; primary?: boolean }) {
+/** 에이전트 열기. 카드에서 끝낼 수 없을 때 가는 길이라 보조 동작(작은 버튼)이다. */
+export function OpenAgentButton({ agent, ctx }: { agent: Pick<CardAgent, "agentId" | "hostId">; ctx: ViewContext }) {
   if (!ctx.navigation) return null;
   return (
     <CtaButton
+      size="sm"
       label={ctx.t("common.openAgent")}
-      tone={primary ? "primary" : "neutral"}
       theme={ctx.theme}
       onPress={() => ctx.navigation?.openAgent({ agentId: agent.agentId, serverId: agent.hostId })}
     />
@@ -82,16 +75,16 @@ function QuestionForm({
   ctx: ViewContext;
 }) {
   return (
-    <View style={{ gap: 14 }}>
+    <View style={{ gap: SPACE.xl }}>
       {items.map((item) => (
-        <View key={item.question} style={{ gap: 8 }}>
+        <View key={item.question} style={{ gap: SPACE.md }}>
           {/* 에이전트의 질문은 길 때가 많다. 굵은 큰 글씨로 두면 벽처럼 보여서 본문 크기로 둔다. 짧은 머리말만 굵게 둔다. */}
           {item.header ? <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, fontWeight: "600" }}>{item.header}</Text> : null}
           <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: Math.round(ctx.fonts.body * 1.5) }}>
             {breakSentences(item.question)}
             {item.multiSelect ? `  ${ctx.t("permission.multiSelect")}` : ""}
           </Text>
-          <View style={{ gap: 6 }}>
+          <View style={{ gap: SPACE.sm }}>
             {item.options.map((option) => {
               const active = selected[item.question]?.includes(option.label) ?? false;
               return (
@@ -103,11 +96,11 @@ function QuestionForm({
                   onPress={() => onToggle(item.question, option.label, item.multiSelect)}
                   style={{
                     padding: 10,
-                    borderRadius: 8,
+                    borderRadius: RADIUS.md,
                     borderWidth: 1,
                     borderColor: active ? ctx.theme.colors.accent : ctx.theme.colors.border,
                     backgroundColor: active ? ctx.theme.colors.surface2 : ctx.theme.colors.surface0,
-                    gap: 2,
+                    gap: SPACE.xxs,
                   }}
                 >
                   <Text style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, fontWeight: active ? "600" : "400" }}>
@@ -128,7 +121,7 @@ function QuestionForm({
               accessibilityLabel={ctx.t("permission.answerYourselfFor", { question: item.question })}
               style={{
                 padding: 10,
-                borderRadius: 8,
+                borderRadius: RADIUS.md,
                 borderWidth: 1,
                 borderColor: ctx.theme.colors.border,
                 backgroundColor: ctx.theme.colors.surface0,
@@ -149,17 +142,24 @@ function actionLabel(action: PermissionAction, ctx: ViewContext): string {
   return action.behavior === "allow" ? ctx.t("permission.allow") : ctx.t("permission.deny");
 }
 
-/** 권한 요청과 에이전트의 질문(AskUserQuestion). 플러그인이 대신 답하지 않고 사람이 카드에서 바로 답한다. */
+/**
+ * 권한 요청과 에이전트의 질문(AskUserQuestion). 플러그인이 대신 답하지 않고 사람이 카드에서 바로 답한다.
+ * 제목은 무엇에 답할지(허용할까요?)이고, 지우는 명령이면 '삭제 명령' 배지를 단다.
+ */
 function PermissionCard({ request, agent, ctx }: { request: PermissionRequest; agent: CardAgent; ctx: ViewContext }) {
+  const command = request.kind === "tool" ? toolFacts(request).command : null;
+  const badges: BadgeSpec[] = command && isDestructiveCommand(command) ? [{ key: "destructive", tone: "danger" }] : [];
   return (
-    <Card color={ctx.theme.colors.statusDanger} ctx={ctx}>
-      <CardHead kind={ctx.t(`kinds.${request.kind}`)} color={ctx.theme.colors.statusDanger} agent={agent} ctx={ctx} />
+    <InboxCard head={agentHead(request.kind === "question" ? "question" : "permission", decisionPrompt(request, ctx.t), agent, { badges })} ctx={ctx}>
       <PermissionBody request={request} agent={agent} ctx={ctx} />
-    </Card>
+    </InboxCard>
   );
 }
 
-/** 권한 요청의 본문과 버튼. 멈춘 결정 카드는 에이전트가 질문 창으로 물었을 때 이것을 답 칸 자리에 넣는다. */
+/**
+ * 권한 요청의 본문과 버튼. 무엇에 답할지는 카드 머리에 있어 여기서는 원문(명령, 질문)과 버튼만 그린다.
+ * 멈춘 결정 카드는 에이전트가 질문 창으로 물었을 때 이것을 답 칸 자리에 넣는다.
+ */
 export function PermissionBody({ request, agent, ctx }: { request: PermissionRequest; agent: CardAgent; ctx: ViewContext }) {
   const paseo = usePaseo();
   const respond = useMutation({
@@ -181,7 +181,7 @@ export function PermissionBody({ request, agent, ctx }: { request: PermissionReq
       return { ...current, [question]: next };
     });
   return (
-    <View style={{ gap: 12 }}>
+    <View style={{ gap: SPACE.lg }}>
       {/* 허용할 명령 원문은 밖에 둔다. 명령을 보지 않고 허용하면 안 된다. 입력값, 설명, 계획 원문은 자세히 보기에 있다. */}
       {questions.length > 0 ? (
         <QuestionForm
@@ -192,13 +192,10 @@ export function PermissionBody({ request, agent, ctx }: { request: PermissionReq
           onType={(question, text) => setTyped((current) => ({ ...current, [question]: text }))}
           ctx={ctx}
         />
-      ) : (
-        <View style={{ gap: 8 }}>
-          <Text style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.heading, fontWeight: "600" }}>{decisionPrompt(request, ctx.t)}</Text>
-          {facts?.command ? <CodeBox text={facts.command} ctx={ctx} /> : null}
-        </View>
-      )}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      ) : facts?.command ? (
+        <CodeBox text={facts.command} ctx={ctx} />
+      ) : null}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.md }}>
         {request.kind === "question" ? (
           <>
             <CtaButton
@@ -227,26 +224,22 @@ export function PermissionBody({ request, agent, ctx }: { request: PermissionReq
             />
           ))
         )}
-        <CtaButton
-          label={instructing ? ctx.t("common.closeInstruct") : ctx.t("common.instruct")}
-          disabled={busy}
-          theme={ctx.theme}
-          onPress={() => setInstructing((value) => !value)}
-        />
-        <OpenAgentButton agent={agent} ctx={ctx} />
       </View>
-      {instructing ? (
-        <InstructionBox
-          placeholder={ctx.t("permission.instructionPlaceholder")}
-          submitLabel={ctx.t("permission.denyWithInstruction")}
-          busy={busy}
-          ctx={ctx}
-          onSubmit={(text) => respond.mutateAsync(instructionResponse(request, text))}
-        />
-      ) : null}
       <ErrorLine error={respond.error} ctx={ctx} />
       <Fold
         ctx={ctx}
+        leading={
+          <>
+            <CtaButton
+              size="sm"
+              label={instructing ? ctx.t("common.closeInstruct") : ctx.t("common.instruct")}
+              disabled={busy}
+              theme={ctx.theme}
+              onPress={() => setInstructing((value) => !value)}
+            />
+            <OpenAgentButton agent={agent} ctx={ctx} />
+          </>
+        }
         items={[
           facts && facts.inputs.length > 0
             ? {
@@ -265,44 +258,63 @@ export function PermissionBody({ request, agent, ctx }: { request: PermissionReq
           plan ? { label: ctx.t("permission.plan"), content: <CodeBox text={plan} ctx={ctx} maxHeight={320} /> } : null,
         ]}
       />
+      {instructing ? (
+        <InstructionBox
+          placeholder={ctx.t("permission.instructionPlaceholder")}
+          submitLabel={ctx.t("permission.denyWithInstruction")}
+          busy={busy}
+          ctx={ctx}
+          onSubmit={(text) => respond.mutateAsync(instructionResponse(request, text))}
+        />
+      ) : null}
     </View>
   );
 }
 
-/** 실패한 턴. 앞뒤 상황 요약이 있으면 함께 보이고, 다음 지시를 보낼 수 있다. */
+/**
+ * 실패한 턴. 제목은 요약의 할 일, 없으면 에러 원문의 첫 줄이다. 원문 전체와 앞뒤 상황은 접어 둔다.
+ * 요청 한도나 네트워크처럼 다시 하면 풀리는 에러가 많아, 칸을 비우고 누르면 이어서 하라고 보낸다. 다른 지시를 쓰면 그 글을 보낸다.
+ */
 function ErrorCard({ message, agent, ctx }: { message: string | null; agent: CardAgent; ctx: ViewContext }) {
   const { state } = useCoordinatorState();
   const instruct = useRpc(sendInstructionRpc);
   const send = useMutation({ mutationFn: (text: string) => instruct({ agentId: agent.agentId, text }) });
-  const [instructing, setInstructing] = useState(false);
+  const [note, setNote] = useState("");
   const current = summaryForError(state, agent.agentId, agent.since);
+  const before = current?.status === "done" ? (current.result?.before ?? null) : null;
+  const title = errorHeadline(current, message) ?? ctx.t("permission.errorNoMessage");
   return (
-    <Card color={ctx.theme.colors.statusDanger} ctx={ctx}>
-      <CardHead kind={ctx.t("kinds.error")} color={ctx.theme.colors.statusDanger} agent={agent} ctx={ctx} />
-      <CodeBox text={message ?? ctx.t("permission.errorNoMessage")} ctx={ctx} maxHeight={200} />
-      <SummaryBlock summary={current} agentId={agent.agentId} ctx={ctx} />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        <CtaButton
-          label={instructing ? ctx.t("common.closeInstruct") : ctx.t("common.instruct")}
-          tone="primary"
-          disabled={send.isPending}
-          theme={ctx.theme}
-          onPress={() => setInstructing((value) => !value)}
-        />
-        <OpenAgentButton agent={agent} ctx={ctx} />
-      </View>
-      {instructing ? (
-        <InstructionBox
-          placeholder={ctx.t("permission.nextInstructionPlaceholder")}
-          submitLabel={send.isPending ? ctx.t("common.sending") : ctx.t("common.send")}
-          busy={send.isPending}
-          ctx={ctx}
-          onSubmit={(text) => send.mutateAsync(text).then(() => setInstructing(false))}
-        />
+    <InboxCard head={agentHead("error", title, agent)} ctx={ctx}>
+      {before ? (
+        <ExpandableText text={breakSentences(before)} lines={2} ctx={ctx} style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.body, lineHeight: Math.round(ctx.fonts.body * 1.5) }}>
+          {breakSentences(before)}
+        </ExpandableText>
       ) : null}
+      <AnswerRow
+        ctx={ctx}
+        input={<TextBox value={note} onChange={setNote} placeholder={ctx.t("errorCard.placeholder")} ctx={ctx} minHeight={40} />}
+        action={
+          <CtaButton
+            label={note.trim() ? ctx.t("errorCard.sendInstruction") : ctx.t("errorCard.continue")}
+            tone="primary"
+            // 보낸 뒤 에이전트가 다시 일하기 전까지 카드가 남아 있다. 그동안 다시 눌러 같은 지시가 두 번 가지 않게 막는다.
+            disabled={send.isPending || send.isSuccess}
+            theme={ctx.theme}
+            onPress={() => send.mutate(note.trim() || CONTINUE_MESSAGE)}
+          />
+        }
+      />
       {send.data?.delivery === "queued" ? <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{ctx.t("common.queued")}</Text> : null}
       <ErrorLine error={send.error} ctx={ctx} />
-    </Card>
+      <Fold
+        ctx={ctx}
+        leading={<OpenAgentButton agent={agent} ctx={ctx} />}
+        items={[
+          { label: ctx.t("errorCard.raw"), content: <CodeBox text={message ?? ctx.t("permission.errorNoMessage")} ctx={ctx} maxHeight={200} /> },
+          { label: ctx.t("stopped.context"), content: <SummaryBlock summary={current} agentId={agent.agentId} ctx={ctx} /> },
+        ]}
+      />
+    </InboxCard>
   );
 }
 
@@ -323,7 +335,8 @@ export function AgentAttention({ agentRef, ctx, folded = false }: { agentRef: Ag
     hostId: agent.hostId,
     title: agent.title ?? ctx.t("common.untitledAgent"),
     workspaceId: agent.workspaceId,
-    since: agent.lastActivityAt,
+    // 인박스가 카드를 세우는 기준(기다리기 시작한 시각)과 같은 값을 보여야 순서와 시간이 맞는다.
+    since: directory.since.get(agentRef.id) ?? agent.lastActivityAt,
   };
   // 멈춘 결정이 있는 에이전트의 질문은 그 결정 카드 안에 그린다(folded). 카드가 두 장 뜨지 않게 여기서는 뺀다.
   const { requests: pending, hidden } = attentionCards(directory, agentRef.id, folded);
@@ -342,9 +355,8 @@ export function AgentAttention({ agentRef, ctx, folded = false }: { agentRef: Ag
   }
   // attentionReason 은 권한 대기인데 목록 구독이 아직 요청을 받지 못한 짧은 순간.
   return (
-    <Card color={ctx.theme.colors.statusDanger} ctx={ctx}>
-      <CardHead kind={ctx.t("kinds.other")} color={ctx.theme.colors.statusDanger} agent={cardAgent} ctx={ctx} />
-      <Text style={{ color: ctx.theme.colors.foreground }}>
+    <InboxCard head={agentHead("permission", ctx.t("prompts.other", { name: agent.title ?? ctx.t("common.untitledAgent") }), cardAgent)} ctx={ctx}>
+      <Text style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body }}>
         {directory.failure
           ? ctx.t("permission.requestListFailed", { reason: directory.failure })
           : directory.ready
@@ -354,6 +366,6 @@ export function AgentAttention({ agentRef, ctx, folded = false }: { agentRef: Ag
       <View style={{ flexDirection: "row" }}>
         <OpenAgentButton agent={cardAgent} ctx={ctx} />
       </View>
-    </Card>
+    </InboxCard>
   );
 }

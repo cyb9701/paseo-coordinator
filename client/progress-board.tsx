@@ -10,7 +10,7 @@ import { type DecisionIndex, type WorkspaceSignals, boardCells, indexDecisions, 
 import { statusOf, useCoordinatorState, useWorkspaceStatuses } from "./coordinator-state";
 import { useClassifier } from "./pending-store";
 import { formatAgo } from "./time";
-import { CtaButton, ErrorLine, Muted, ProjectTag, type ViewContext, errorText } from "./ui";
+import { CtaButton, ErrorLine, Muted, ProjectTag, type ViewContext, errorText, SPACE, RADIUS } from "./ui";
 import { shortPath } from "./workspace-place";
 import { RequestComposer } from "./requests-view";
 import { PullRequestLine, WorkspaceReview } from "./workspace-review";
@@ -56,7 +56,7 @@ function WorkspaceCell({
   if (!workspace) return null;
   const meta = { color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta } as const;
   return (
-    <View style={{ gap: 4 }}>
+    <View style={{ gap: SPACE.xs }}>
       <ProjectTag label={workspace.project} theme={ctx.theme} />
       <Text numberOfLines={2} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, fontWeight: "600" }}>
         {workspace.name}
@@ -75,7 +75,7 @@ function WorkspaceCell({
       {workspace.at ? <Text style={meta}>{formatAgo(workspace.at, ctx.now, ctx.t)}</Text> : null}
       {status?.pullRequest ? <PullRequestLine pr={status.pullRequest} ctx={ctx} /> : null}
       {flags ? (
-        <View style={{ gap: 2 }}>
+        <View style={{ gap: SPACE.xxs }}>
           {flags.waiting ? <Text style={{ color: ctx.theme.colors.statusDanger, fontSize: ctx.fonts.meta, fontWeight: "600" }}>{ctx.t("board.waiting", { count: flags.waiting })}</Text> : null}
           {flags.unreviewed ? <Text style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta, fontWeight: "600" }}>{ctx.t("board.unreviewed", { count: flags.unreviewed })}</Text> : null}
           {flags.unexplained ? <Text style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta }}>{ctx.t("board.unexplained", { count: flags.unexplained })}</Text> : null}
@@ -88,7 +88,7 @@ function WorkspaceCell({
       ) : null}
       {requests.queued ? <Text style={{ color: ctx.theme.colors.accent, fontSize: ctx.fonts.meta }}>{ctx.t("board.requestsQueued", { count: requests.queued })}</Text> : null}
       {requests.suggested ? <Text style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta }}>{ctx.t("board.requestsSuggested", { count: requests.suggested })}</Text> : null}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm, marginTop: SPACE.xs }}>
         {flags ? (
           <CtaButton size="sm" label={panel === "review" ? `▾ ${ctx.t("board.review")}` : `▸ ${ctx.t("board.review")}`} theme={ctx.theme} onPress={() => onPanel(panel === "review" ? null : "review")} />
         ) : null}
@@ -144,13 +144,13 @@ function BoardRow({
           <WorkspaceCell workspaceId={workspaceId} status={status} flags={flags} panel={panel} onPanel={setPanel} requests={requests} ctx={ctx} />
         </View>
         {COLUMN_KEYS.map((key) => (
-          <View key={key} style={{ flex: 1, minWidth: 0, padding: 8, gap: 8, borderLeftWidth: 1, borderColor: ctx.theme.colors.border }}>
+          <View key={key} style={{ flex: 1, minWidth: 0, padding: SPACE.md, gap: SPACE.md, borderLeftWidth: 1, borderColor: ctx.theme.colors.border }}>
             <CardsFor refs={cells?.get(key) ?? []} index={index} column={key} ctx={ctx} />
           </View>
         ))}
       </View>
       {panel ? (
-        <View style={{ padding: 12, borderTopWidth: 1, borderColor: ctx.theme.colors.border, backgroundColor: ctx.theme.colors.surface1 }}>
+        <View style={{ padding: SPACE.lg, borderTopWidth: 1, borderColor: ctx.theme.colors.border, backgroundColor: ctx.theme.colors.surface1 }}>
           {panel === "review" ? (
             <WorkspaceReview workspaceId={workspaceId} decisions={decisions} status={status} ctx={ctx} />
           ) : (
@@ -187,9 +187,9 @@ function CompactRow({
   return (
     <View
       style={{
-        gap: 8,
-        padding: 12,
-        borderRadius: 10,
+        gap: SPACE.md,
+        padding: SPACE.lg,
+        borderRadius: RADIUS.lg,
         borderWidth: 1,
         borderColor: ctx.theme.colors.border,
         borderLeftWidth: 3,
@@ -214,8 +214,8 @@ function HeaderRow({ totals, ctx }: { totals: Map<ColumnKey, number>; ctx: ViewC
         <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{ctx.t("board.workspace")}</Text>
       </View>
       {COLUMN_KEYS.map((key) => (
-        <View key={key} style={{ flex: 1, padding: 10, gap: 2 }}>
-          <View style={{ flexDirection: "row", gap: 8 }}>
+        <View key={key} style={{ flex: 1, padding: 10, gap: SPACE.xxs }}>
+          <View style={{ flexDirection: "row", gap: SPACE.md }}>
             <Text style={{ color: columnColor(key, ctx.theme), fontSize: ctx.fonts.meta, fontWeight: "600" }}>{ctx.t(`columns.${key}.label`)}</Text>
             <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{String(totals.get(key) ?? 0)}</Text>
           </View>
@@ -230,7 +230,7 @@ function HeaderRow({ totals, ctx }: { totals: Map<ColumnKey, number>; ctx: ViewC
 
 function Frame({ children, ctx }: { children: ReactNode; ctx: ViewContext }) {
   return (
-    <View style={{ borderWidth: 1, borderColor: ctx.theme.colors.border, borderRadius: 10, overflow: "hidden", backgroundColor: ctx.theme.colors.surface0 }}>
+    <View style={{ borderWidth: 1, borderColor: ctx.theme.colors.border, borderRadius: RADIUS.lg, overflow: "hidden", backgroundColor: ctx.theme.colors.surface0 }}>
       {children}
     </View>
   );
@@ -295,8 +295,8 @@ export function ProgressBoard({ ctx }: { ctx: ViewContext }) {
     ctx,
   });
   return (
-    <View style={{ gap: 12 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+    <View style={{ gap: SPACE.lg }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
         <Muted text={projectIds.length ? ctx.t("board.hint") : ctx.t("board.noProjects")} ctx={ctx} />
         <View style={{ flex: 1 }} />
         {statuses.data && projectIds.length ? <Muted text={ctx.t("board.checked", { ago: formatAgo(statuses.data.at, ctx.now, ctx.t) })} ctx={ctx} /> : null}

@@ -23,3 +23,14 @@ export function summaryForError(state: CoordinatorState | null, agentId: string,
   const summary = state ? latestSummary(state, agentId) : null;
   return summary && Date.parse(summary.at) >= Date.parse(since) - 60_000 ? summary : null;
 }
+
+/**
+ * 에러 카드 제목. 요약이 있으면 사람이 할 일(ask)을, 없으면 에러 원문의 첫 줄을 쓴다. 원문은 JSON 이나 스택이 길게 붙어 와서
+ * 통째로 맨 위에 두면 무엇이 문제인지 읽기 전에 화면을 다 차지한다. 원문 전체는 카드의 접힌 칸에 있다.
+ */
+export function errorHeadline(summary: Summary | null, message: string | null): string | null {
+  if (summary?.status === "done" && summary.result?.ask.trim()) return summary.result.ask.trim();
+  const first = message?.split("\n").map((line) => line.trim()).find(Boolean);
+  if (!first) return null;
+  return first.length > 160 ? `${first.slice(0, 159)}…` : first;
+}

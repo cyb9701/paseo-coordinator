@@ -8,7 +8,7 @@ import { isOpenPullRequest, pullRequestState, unexplainedFiles } from "./board";
 import { toWorkspaceRef } from "./refs";
 import { DecisionRow, DiffToggle } from "./decision-view";
 import { formatAgo } from "./time";
-import { Chip, CtaButton, ErrorLine, Fold, Muted, TextBox, type ViewContext } from "./ui";
+import { Chip, CtaButton, ErrorLine, Fold, Muted, TextBox, type ViewContext, SPACE } from "./ui";
 
 /** PR 상태 한 줄. Paseo 가 워크스페이스에 붙여 준 GitHub 정보를 읽기만 한다. 머지는 사람이 GitHub 이나 Paseo 에서 한다. */
 export function PullRequestLine({ pr, ctx }: { pr: PullRequest; ctx: ViewContext }) {
@@ -23,7 +23,7 @@ export function PullRequestLine({ pr, ctx }: { pr: PullRequest; ctx: ViewContext
     else if (pr.reviewDecision === "approved") parts.push({ label: ctx.t("pr.approved"), color: ctx.theme.colors.statusSuccess });
   }
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>
       <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.meta, fontWeight: "600" }}>
         {pr.number ? `PR #${pr.number}` : "PR"}
       </Text>
@@ -48,7 +48,7 @@ function SentPartView({ part, ctx }: { part: SentPart; ctx: ViewContext }) {
   if (part.kind === "text") return body(part.text);
   if (part.kind === "request") {
     return (
-      <View style={{ gap: 2 }}>
+      <View style={{ gap: SPACE.xxs }}>
         <Muted text={ctx.t("review.sent.request")} ctx={ctx} />
         {body(part.text)}
       </View>
@@ -56,7 +56,7 @@ function SentPartView({ part, ctx }: { part: SentPart; ctx: ViewContext }) {
   }
   if (part.kind === "ask") {
     return (
-      <View style={{ gap: 2 }}>
+      <View style={{ gap: SPACE.xxs }}>
         <Muted text={ctx.t("review.sent.ask")} ctx={ctx} />
         {body(part.text)}
       </View>
@@ -65,7 +65,7 @@ function SentPartView({ part, ctx }: { part: SentPart; ctx: ViewContext }) {
   if (part.kind === "answer") {
     const lines = part.choices.map((item) => `#${item.number} ${item.choice ? ctx.t("decision.answerChose", { option: item.choice }) : ctx.t("decision.answerAsProposed")}`);
     return (
-      <View style={{ gap: 2 }}>
+      <View style={{ gap: SPACE.xxs }}>
         <Muted text={ctx.t("review.sent.answer")} ctx={ctx} />
         {body(part.note ? `${lines.join("\n")}\n${part.note}` : lines.join("\n"))}
       </View>
@@ -73,14 +73,14 @@ function SentPartView({ part, ctx }: { part: SentPart; ctx: ViewContext }) {
   }
   if (part.kind === "fact") {
     return (
-      <View style={{ gap: 2 }}>
+      <View style={{ gap: SPACE.xxs }}>
         <Muted text={ctx.t("review.sent.fact")} ctx={ctx} />
         {body(part.text)}
       </View>
     );
   }
   return (
-    <View style={{ gap: 2 }}>
+    <View style={{ gap: SPACE.xxs }}>
       <Muted text={ctx.t(part.kind === "revert" ? "review.sent.revert" : "review.sent.redo", { numbers: numbers(part.numbers) })} ctx={ctx} />
       {part.note ? body(part.note) : null}
     </View>
@@ -97,9 +97,9 @@ function AgentRequests({ agentId, ctx }: { agentId: string; ctx: ViewContext }) 
   // 첫 요청과 마지막 몇 개. 결정이 어떤 지시에서 나왔는지 보는 데는 그 둘이면 된다.
   const shown = messages.length > 4 ? [messages[0]!, ...messages.slice(-3)] : messages;
   return (
-    <View style={{ gap: 6 }}>
+    <View style={{ gap: SPACE.sm }}>
       {shown.map((message, index) => (
-        <View key={index} style={{ gap: 2 }}>
+        <View key={index} style={{ gap: SPACE.xxs }}>
           {message.at ? <Muted text={formatAgo(message.at, ctx.now, ctx.t)} ctx={ctx} /> : null}
           {readSentMessage(message.text).map((part, partIndex) => (
             <SentPartView key={partIndex} part={part} ctx={ctx} />
@@ -128,8 +128,8 @@ function ReviewActions({ decisions, ctx }: { decisions: readonly Decision[]; ctx
   const many = decisions.length > 1;
   const toggle = (next: Verdict) => setMode((current) => (current === next ? null : next));
   return (
-    <View style={{ gap: 8, alignItems: "flex-end" }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, justifyContent: "flex-end" }}>
+    <View style={{ gap: SPACE.md, alignItems: "flex-end" }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm, justifyContent: "flex-end" }}>
         {approvable ? (
           <CtaButton
             label={many ? ctx.t("review.approveAll", { count: decisions.length }) : ctx.t("review.approve")}
@@ -147,7 +147,7 @@ function ReviewActions({ decisions, ctx }: { decisions: readonly Decision[]; ctx
         )}
       </View>
       {mode ? (
-        <View style={{ gap: 6, alignSelf: "stretch" }}>
+        <View style={{ gap: SPACE.sm, alignSelf: "stretch" }}>
           <TextBox
             value={text}
             onChange={setText}
@@ -155,7 +155,7 @@ function ReviewActions({ decisions, ctx }: { decisions: readonly Decision[]; ctx
             ctx={ctx}
             minHeight={56}
           />
-          <View style={{ flexDirection: "row", gap: 6, justifyContent: "flex-end" }}>
+          <View style={{ flexDirection: "row", gap: SPACE.sm, justifyContent: "flex-end" }}>
             <CtaButton label={ctx.t("common.closeInstruct")} theme={ctx.theme} onPress={() => setMode(null)} />
             <CtaButton
               label={mode === "revert" ? ctx.t("review.sendRevert") : ctx.t("review.sendUndo")}
@@ -197,11 +197,11 @@ export function WorkspaceReview({
   const extra = unexplainedFiles(status, live);
   const sectionTitle = (text: string, color: string) => <Text style={{ color, fontSize: ctx.fonts.meta, fontWeight: "600" }}>{text}</Text>;
   return (
-    <View style={{ gap: 12 }}>
+    <View style={{ gap: SPACE.lg }}>
       {waiting.length ? <Muted text={ctx.t("review.waitingInInbox", { count: waiting.length })} ctx={ctx} /> : null}
       {unreviewed.length ? (
         <View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, paddingBottom: 6 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md, paddingBottom: SPACE.sm }}>
             {sectionTitle(ctx.t("review.unreviewed", { count: unreviewed.length }), ctx.theme.colors.statusWarning)}
             <View style={{ flex: 1 }} />
             {unreviewed.length > 1 ? <ReviewActions decisions={unreviewed} ctx={ctx} /> : null}
@@ -212,7 +212,7 @@ export function WorkspaceReview({
         </View>
       ) : null}
       {extra.length ? (
-        <View style={{ gap: 4 }}>
+        <View style={{ gap: SPACE.xs }}>
           {sectionTitle(ctx.t("review.unexplained"), ctx.theme.colors.statusWarning)}
           <Muted text={live.length ? ctx.t("review.unexplainedHint", { count: extra.length }) : ctx.t("review.noDecisionsHint", { count: extra.length })} ctx={ctx} />
           <Text numberOfLines={2} selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.meta }}>
@@ -222,7 +222,7 @@ export function WorkspaceReview({
         </View>
       ) : null}
       {status?.overlaps.length ? (
-        <View style={{ gap: 4 }}>
+        <View style={{ gap: SPACE.xs }}>
           {sectionTitle(ctx.t("review.overlaps"), ctx.theme.colors.statusWarning)}
           {status.overlaps.map((item) => (
             <OverlapLine key={item.workspaceId} workspaceId={item.workspaceId} files={item.files} ctx={ctx} />
@@ -231,7 +231,7 @@ export function WorkspaceReview({
       ) : null}
       {settled.length ? (
         <View>
-          <View style={{ flexDirection: "row", paddingBottom: 6 }}>
+          <View style={{ flexDirection: "row", paddingBottom: SPACE.sm }}>
             <CtaButton
               size="sm"
               label={showSettled ? `▾ ${ctx.t("review.hideSettled")}` : `▸ ${ctx.t("review.showSettled", { count: settled.length })}`}

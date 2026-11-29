@@ -12,7 +12,7 @@ import { ProgressBoard } from "./progress-board";
 import { RequestsView } from "./requests-view";
 import { SettingsView } from "./settings-view";
 import { useNow } from "./time";
-import { CtaButton, TabBar, type ViewContext } from "./ui";
+import { CtaButton, TabBar, type ViewContext, SPACE, RADIUS } from "./ui";
 
 
 type Tab = "inbox" | "progress" | "requests" | "settings";
@@ -54,8 +54,8 @@ function ScreenBody({ theme, layout, host, navigation }: PluginScreenProps) {
   // 설정은 자주 쓰지 않아서 일하는 탭과 떨어뜨려 오른쪽 끝에 둔다.
   const settingsTab: readonly { key: Tab; label: string }[] = [{ key: "settings", label: t("tabs.settings") }];
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: theme.colors.surface0 }} contentContainerStyle={{ padding: layout.compact ? 12 : 24, gap: 16 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: theme.colors.surface0 }} contentContainerStyle={{ padding: layout.compact ? 12 : 24, gap: SPACE.xl }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.lg }}>
         <TabBar<Tab> tabs={tabs} active={tab} onChange={setTab} theme={theme} />
         <View style={{ flex: 1 }} />
         <TabBar<Tab> tabs={settingsTab} active={tab} onChange={setTab} theme={theme} />
@@ -79,9 +79,9 @@ function ConnectionBanner({ ctx }: { ctx: ViewContext }) {
         flexDirection: "row",
         flexWrap: "wrap",
         alignItems: "center",
-        gap: 12,
-        padding: 12,
-        borderRadius: 8,
+        gap: SPACE.lg,
+        padding: SPACE.lg,
+        borderRadius: RADIUS.md,
         borderWidth: 1,
         borderColor: ctx.theme.colors.statusWarning,
       }}

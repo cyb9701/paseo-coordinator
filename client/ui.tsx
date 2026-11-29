@@ -18,11 +18,69 @@ export interface ViewContext {
   fonts: Fonts;
 }
 
+/**
+ * 간격 규칙. 화면마다 숫자를 따로 쓰면 같은 역할의 상자가 2~4px 씩 달라져 왼쪽 선과 줄 간격이 맞지 않는다.
+ * 묶음 안의 줄 사이는 sm·md, 카드 안 묶음 사이는 lg, 카드 사이와 카드 안쪽 여백은 lg·xl, 화면 가장자리는 xxl 이다.
+ */
+export const SPACE = { xxs: 2, xs: 4, sm: 6, md: 8, lg: 12, xl: 16, xxl: 24 } as const;
+
+/** 모서리. 칩과 작은 표시는 sm, 버튼·입력·안쪽 상자는 md, 카드는 lg 다. */
+export const RADIUS = { sm: 6, md: 8, lg: 12 } as const;
+
+/** 누르는 것의 높이. 결정하는 버튼과 탭은 md, 보조 동작과 보기 전환은 sm 이다. */
+export const CONTROL = { sm: 28, md: 36 } as const;
+
+/** 카드 안쪽 여백. 좁은 화면에서는 글이 쓸 폭을 남기려고 줄인다. */
+export function cardPadding(compact: boolean): number {
+  return compact ? SPACE.lg : SPACE.xl;
+}
+
+/**
+ * 색에 투명도를 준다. 배지와 종류 아이콘의 옅은 배경에 쓴다. Paseo theme 색은 hex 로 오지만 형식이 보장되지 않아,
+ * 읽지 못하는 형식이면 fallback 을 쓴다.
+ */
+export function withAlpha(color: string, alpha: number, fallback: string): string {
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(color);
+  const hex = short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : color;
+  if (/^#[0-9a-f]{6}$/i.test(hex)) return `${hex}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
+  const rgb = /^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i.exec(color);
+  if (rgb) return `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${alpha})`;
+  return fallback;
+}
+
+export type BadgeTone = "warning" | "danger";
+
+/**
+ * 위험 표시. 카드 제목 줄에 붙여, 처음 볼 때 천천히 읽을 카드(가정, 되돌리기 어려움, 삭제 명령 등)와 빨리 넘겨도 되는 카드를 가른다.
+ * 배지가 없으면 위험 신호가 없다는 뜻이라, 신호가 아닌 정보(종류, 파일 수)는 배지로 쓰지 않는다.
+ */
+export function Badge({ label, tone, theme }: { label: string; tone: BadgeTone; theme: PluginTheme }) {
+  const fonts = useFonts();
+  const color = tone === "danger" ? theme.colors.statusDanger : theme.colors.statusWarning;
+  return (
+    <View
+      style={{
+        paddingHorizontal: SPACE.sm,
+        paddingVertical: 1,
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: withAlpha(color, 0.4, theme.colors.border),
+        backgroundColor: withAlpha(color, 0.1, theme.colors.surface2),
+      }}
+    >
+      <Text numberOfLines={1} style={{ color, fontSize: fonts.meta, fontWeight: "600" }}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
 type Tone = "primary" | "neutral";
 
 /**
  * 클릭 영역이 분명한 박스형 버튼. 글자만 있는 버튼은 눌리는 곳인지 알기 어려워서 플러그인의 모든 동작 버튼은 이것을 쓴다.
- * 결정하는 버튼(허용, 답 보내기, 맞음, 바꾸기, 완료 등)은 모든 카드에서 기본 크기로 맞춘다. sm 은 펼치기·새로 읽기처럼 보기만 바꾸는 버튼에 쓴다.
+ * 결정하는 버튼(허용, 거절, 답 보내기, 맞음, 확인함 등)은 모든 카드에서 기본 크기로 맞춘다. sm 은 보조 동작(먼저 묻기, 에이전트 열기, 지시 쓰기,
+ * 내리기)과 펼치기·새로 읽기처럼 보기만 바꾸는 버튼에 쓴다. 크기가 같으면 무엇이 주 동작인지 매번 글자를 읽어 찾아야 한다.
  */
 export function CtaButton({
   label,
@@ -51,11 +109,11 @@ export function CtaButton({
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
-        minHeight: size === "sm" ? 28 : 36,
+        minHeight: size === "sm" ? CONTROL.sm : CONTROL.md,
         paddingHorizontal: size === "sm" ? 10 : 14,
         justifyContent: "center",
         alignItems: "center",
-        borderRadius: 8,
+        borderRadius: RADIUS.md,
         borderWidth: 1,
         borderColor: primary ? theme.colors.accent : theme.colors.border,
         backgroundColor: primary ? theme.colors.accent : pressed ? theme.colors.surface1 : theme.colors.surface2,
@@ -90,7 +148,7 @@ export function TabBar<Key extends string>({
   const fonts = useFonts();
   // 탭은 줄지 않는 박스라, 인터페이스 글자를 키우면(약 20 이상) 휴대폰 폭을 넘어 오른쪽 탭이 화면 밖으로 잘린다. 넘치면 다음 줄로 보낸다.
   return (
-    <View accessibilityRole="tablist" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+    <View accessibilityRole="tablist" style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm }}>
       {tabs.map((tab) => {
         const selected = tab.key === active;
         return (
@@ -101,10 +159,10 @@ export function TabBar<Key extends string>({
             accessibilityLabel={tab.label}
             onPress={() => onChange(tab.key)}
             style={({ pressed }) => ({
-              minHeight: 36,
+              minHeight: CONTROL.md,
               paddingHorizontal: 14,
               justifyContent: "center",
-              borderRadius: 8,
+              borderRadius: RADIUS.md,
               borderWidth: 1,
               borderColor: selected ? theme.colors.accent : theme.colors.border,
               backgroundColor: selected || pressed ? theme.colors.surface2 : theme.colors.surface1,
@@ -133,11 +191,11 @@ export function Chip({ label, color, theme }: { label: string; color: string; th
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 6,
+        gap: SPACE.sm,
         alignSelf: "flex-start",
-        paddingHorizontal: 8,
+        paddingHorizontal: SPACE.md,
         paddingVertical: 3,
-        borderRadius: 6,
+        borderRadius: RADIUS.sm,
         borderWidth: 1,
         borderColor: theme.colors.border,
         backgroundColor: theme.colors.surface2,
@@ -181,10 +239,10 @@ export function ChoiceBox({
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "flex-start",
-        gap: 8,
-        paddingVertical: 8,
+        gap: SPACE.md,
+        paddingVertical: SPACE.md,
         paddingHorizontal: 10,
-        borderRadius: 8,
+        borderRadius: RADIUS.md,
         borderWidth: 1,
         borderColor: selected ? theme.colors.accent : theme.colors.border,
         backgroundColor: selected || pressed ? theme.colors.surface2 : theme.colors.surface0,
@@ -221,7 +279,7 @@ export function ProjectTag({ label, theme }: { label: string; theme: PluginTheme
 export function Row({ label, children, ctx }: { label: string; children: ReactNode; ctx: ViewContext }) {
   // 이름은 본문보다 작은 글자라 위쪽에 붙어 보였다. 본문 첫 줄과 같은 줄 높이를 주어 같은 높이에서 읽히게 한다.
   return (
-    <View style={{ flexDirection: ctx.compact ? "column" : "row", gap: ctx.compact ? 4 : 12 }}>
+    <View style={{ flexDirection: ctx.compact ? "column" : "row", gap: ctx.compact ? SPACE.xs : SPACE.lg }}>
       <Text
         style={{
           color: ctx.theme.colors.foregroundMuted,
@@ -232,7 +290,7 @@ export function Row({ label, children, ctx }: { label: string; children: ReactNo
       >
         {label}
       </Text>
-      <View style={{ flex: 1, gap: 6 }}>{children}</View>
+      <View style={{ flex: 1, gap: SPACE.sm }}>{children}</View>
     </View>
   );
 }
@@ -266,14 +324,16 @@ export interface FoldItem {
  * 카드의 펼침 층. 카드는 처음에 결정할 것과 버튼만 보이고 근거와 원문은 여기에 접어 둔다. 모두 펼쳐 두면 읽을 것이 너무 많아
  * 판단이 늦어진다. 닫혀 있어도 무엇이 들어 있는지 알 수 있게 구역 이름을 버튼 옆에 보인다.
  */
-export function Fold({ items, ctx }: { items: readonly (FoldItem | null | false)[]; ctx: ViewContext }) {
+export function Fold({ items, ctx, leading }: { items: readonly (FoldItem | null | false)[]; ctx: ViewContext; leading?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const shown = items.filter((item): item is FoldItem => Boolean(item));
-  if (shown.length === 0) return null;
+  if (shown.length === 0) return leading ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>{leading}</View> : null;
   const hint = shown.map((item) => (item.count ? `${item.label} ${item.count}` : item.label)).join(" · ");
+  // leading 은 카드의 보조 버튼(먼저 묻기, 에이전트 열기 등)이다. 펼치기 버튼과 같은 작은 크기라 한 줄에 모아 카드 높이를 줄인다.
   return (
-    <View style={{ gap: 10 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+    <View style={{ gap: SPACE.md }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
+        {leading}
         <CtaButton
           size="sm"
           label={open ? `▾ ${ctx.t("fold.hide")}` : `▸ ${ctx.t("fold.show")}`}
@@ -288,9 +348,9 @@ export function Fold({ items, ctx }: { items: readonly (FoldItem | null | false)
       {open ? (
         <View
           style={{
-            gap: 12,
-            padding: 12,
-            borderRadius: 8,
+            gap: SPACE.lg,
+            padding: SPACE.lg,
+            borderRadius: RADIUS.md,
             borderWidth: 1,
             borderColor: ctx.theme.colors.border,
             backgroundColor: ctx.theme.colors.surface0,
@@ -314,7 +374,7 @@ export function CodeBox({ text, ctx, maxHeight }: { text: string; ctx: ViewConte
     </Text>
   );
   return (
-    <View style={{ padding: 10, borderRadius: 6, borderWidth: 1, borderColor: ctx.theme.colors.border, backgroundColor: ctx.theme.colors.surface0 }}>
+    <View style={{ padding: 10, borderRadius: RADIUS.md, borderWidth: 1, borderColor: ctx.theme.colors.border, backgroundColor: ctx.theme.colors.surface0 }}>
       {/* 화면 전체가 ScrollView 라 안쪽 상자는 중첩 스크롤이다. Android 는 nestedScrollEnabled 가 없으면 안쪽이 스크롤되지 않아 maxHeight 아래 diff·계획을 볼 수 없다. */}
       {maxHeight ? <ScrollView nestedScrollEnabled style={{ maxHeight }}>{body}</ScrollView> : body}
     </View>
@@ -345,7 +405,7 @@ export function TextBox({
       style={{
         minHeight,
         padding: 10,
-        borderRadius: 8,
+        borderRadius: RADIUS.md,
         borderWidth: 1,
         borderColor: ctx.theme.colors.border,
         backgroundColor: ctx.theme.colors.surface0,
@@ -373,7 +433,7 @@ export function InstructionBox({
 }) {
   const [text, setText] = useState("");
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: SPACE.md }}>
       <TextBox value={text} onChange={setText} placeholder={placeholder} ctx={ctx} />
       <View style={{ flexDirection: "row" }}>
         <CtaButton
@@ -407,7 +467,7 @@ export function ErrorLine({ error, ctx }: { error: unknown; ctx: ViewContext }) 
   );
 }
 
-/** 카드 틀. 왼쪽 띠 색으로 사람을 기다리는지(빨강), 확인할 것인지(노랑)를 가른다. */
+/** 카드 틀. 왼쪽 띠 색으로 상태를 가른다. 인박스 카드는 종류 아이콘이 색을 맡으므로 InboxCard(project-chip.tsx)를 쓴다. */
 export function Card({ color, ctx, children }: { color: string; ctx: ViewContext; children: ReactNode }) {
   return (
     <View
@@ -416,10 +476,10 @@ export function Card({ color, ctx, children }: { color: string; ctx: ViewContext
         borderColor: ctx.theme.colors.border,
         borderLeftWidth: 3,
         borderLeftColor: color,
-        borderRadius: 10,
+        borderRadius: RADIUS.lg,
         backgroundColor: ctx.theme.colors.surface1,
-        padding: ctx.compact ? 12 : 16,
-        gap: 12,
+        padding: cardPadding(ctx.compact),
+        gap: SPACE.lg,
       }}
     >
       {children}
@@ -429,7 +489,7 @@ export function Card({ color, ctx, children }: { color: string; ctx: ViewContext
 
 export function SectionHeader({ title, count, hint, color, ctx }: { title: string; count?: number; hint?: string; color?: string; ctx: ViewContext }) {
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 8 }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: SPACE.md }}>
       <Text style={{ color: color ?? ctx.theme.colors.foreground, fontSize: ctx.fonts.heading, fontWeight: "600" }}>{title}</Text>
       {count !== undefined ? <Text style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.heading }}>{String(count)}</Text> : null}
       {hint ? <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{hint}</Text> : null}

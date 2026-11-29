@@ -54,6 +54,43 @@ export function toolFacts(request: PermissionRequest): { command: string | null;
   return { command, inputs };
 }
 
+/**
+ * 지우거나 되돌릴 수 없게 덮어쓰는 셸 명령인지. 권한 카드에 '삭제 명령' 배지를 달아, 명령을 읽지 않고 허용하는 일을 막는다.
+ * 사람이 한 번 더 읽게 하는 표시일 뿐 막지는 않으므로, 놓치는 것보다 지나치게 잡는 쪽을 택한다(rm 은 옵션 없이도 잡는다).
+ * 명령은 ; && || | 줄바꿈 $( ` 로 나누고, 각 조각 앞의 환경 변수와 sudo·env·xargs·command·exec·time·nohup 은 건너뛰고 본다.
+ */
+export function isDestructiveCommand(command: string): boolean {
+  const pieces = command.split(/;|&&|\|\||\||\n|\$\(|`/);
+  return pieces.some((piece) => {
+    const words = piece.trim().split(/\s+/).filter(Boolean);
+    while (words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]!) || WRAPPERS.has(words[0]!) || words[0]!.startsWith("-"))) words.shift();
+    const [head = "", ...rest] = words;
+    const name = head.replace(/^.*\//, "");
+    const args = rest.join(" ");
+    if (DELETERS.has(name)) return true;
+    if (name === "git") {
+      return (
+        /^reset\b.*--hard\b/.test(args) ||
+        /^clean\b.*\s-[a-zA-Z]*f/.test(args) ||
+        /^push\b.*(\s--force\b|\s--force-with-lease\b|\s-f\b|\s\+)/.test(args) ||
+        /^branch\b.*\s-D\b/.test(args) ||
+        /^(checkout|restore)\b.*\s(--\s+)?\.$/.test(args) ||
+        /^stash\s+(drop|clear)\b/.test(args)
+      );
+    }
+    if (name === "find") return /\s-delete\b/.test(` ${args}`);
+    if (name === "docker" || name === "podman") return /^(rm|rmi|volume\s+rm|system\s+prune|image\s+prune|volume\s+prune)\b/.test(args);
+    if (name === "kubectl") return /^delete\b/.test(args);
+    return false;
+  }) || DESTRUCTIVE_SQL.test(command);
+}
+
+/** 앞에 붙어 실제 명령을 감싸는 단어. 이것을 건너뛰어야 sudo rm 의 rm 이 보인다. */
+const WRAPPERS = new Set(["sudo", "env", "xargs", "command", "exec", "time", "nohup", "doas"]);
+const DELETERS = new Set(["rm", "rmdir", "shred", "unlink", "mkfs", "dd", "truncate"]);
+// psql -c "DROP TABLE ..." 처럼 다른 명령의 인자로 들어간 SQL 도 잡는다. DELETE 는 WHERE 가 없을 때만 잡는다.
+const DESTRUCTIVE_SQL = /\b(drop\s+(table|database|schema|index|view)|truncate\s+table)\b|\bdelete\s+from\s+[\w."]+\s*(;|"|'|$)/i;
+
 export function planText(request: PermissionRequest): string | null {
   const metadata = (request.metadata ?? {}) as Record<string, unknown>;
   const input = (request.input ?? {}) as Record<string, unknown>;

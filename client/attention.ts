@@ -13,6 +13,8 @@ export interface PendingDirectory {
   readonly ready: boolean;
   readonly pending: ReadonlyMap<string, readonly PermissionRequest[]>;
   readonly errors: ReadonlyMap<string, string>;
+  /** 권한 요청이나 에러로 사람을 기다리기 시작한 시각. 인박스가 종류가 다른 카드를 오래 기다린 순으로 섞어 세울 때 쓴다. */
+  readonly since: ReadonlyMap<string, string>;
   /** 목록 구독이 실패했다. 다시 붙을 때까지 권한 요청을 보지 못하므로 화면이 알린다. */
   readonly failure: string | null;
 }
@@ -20,14 +22,20 @@ export interface PendingDirectory {
 export interface AgentFacts {
   pending: readonly PermissionRequest[];
   lastError: string | null;
+  /**
+   * 이 권한 대기·에러를 처음 본 때의 에이전트 시각(attentionTimestamp, 없으면 updatedAt). sameFacts 가 같다고 보면 갱신하지 않으므로
+   * 기다리기 시작한 시각으로 남는다.
+   */
+  since: string | null;
 }
 
-export const EMPTY_DIRECTORY: PendingDirectory = { ready: false, pending: new Map(), errors: new Map(), failure: null };
+export const EMPTY_DIRECTORY: PendingDirectory = { ready: false, pending: new Map(), errors: new Map(), since: new Map(), failure: null };
 
-export function factsOf(agent: { pendingPermissions?: unknown; lastError?: string | null }): AgentFacts {
+export function factsOf(agent: { pendingPermissions?: unknown; lastError?: string | null; attentionTimestamp?: string | null; updatedAt?: string }): AgentFacts {
   return {
     pending: (Array.isArray(agent.pendingPermissions) ? agent.pendingPermissions : []) as PermissionRequest[],
     lastError: agent.lastError ?? null,
+    since: agent.attentionTimestamp ?? agent.updatedAt ?? null,
   };
 }
 
@@ -44,11 +52,13 @@ export function sameFacts(before: AgentFacts | undefined, after: AgentFacts): bo
 export function toDirectory(facts: ReadonlyMap<string, AgentFacts>): PendingDirectory {
   const pending = new Map<string, readonly PermissionRequest[]>();
   const errors = new Map<string, string>();
+  const since = new Map<string, string>();
   for (const [id, fact] of facts) {
     if (fact.pending.length > 0) pending.set(id, fact.pending);
     if (fact.lastError) errors.set(id, fact.lastError);
+    if ((fact.pending.length > 0 || fact.lastError) && fact.since) since.set(id, fact.since);
   }
-  return { ready: true, pending, errors, failure: null };
+  return { ready: true, pending, errors, since, failure: null };
 }
 
 type StateFields = Pick<PluginAgentSnapshot, "id" | "status" | "attentionReason" | "requiresAttention">;
@@ -132,4 +142,20 @@ export function inboxGroups(state: CoordinatorState | null) {
     checks: visibleJudgments(state, "review"),
     reports: openReports(state),
   };
+}
+
+/**
+ * 인박스 카드를 오래 기다린 순으로 세운다. 종류(멈춘 결정, 권한, 에러, 질문 판정)로 묶어 두면 한 시간 기다린 에러가 방금 온 결정 아래에
+ * 묻힌다(사용자 결정). 시각을 모르는 카드는 맨 아래에 두고, 같은 시각이면 들어온 순서를 지킨다.
+ */
+export function oldestFirstBy<T>(items: readonly T[], at: (item: T) => string | null): T[] {
+  const time = (item: T) => {
+    const value = at(item);
+    const parsed = value ? Date.parse(value) : Number.NaN;
+    return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed;
+  };
+  return items
+    .map((item, index) => ({ item, index, time: time(item) }))
+    .sort((a, b) => a.time - b.time || a.index - b.index)
+    .map((entry) => entry.item);
 }

@@ -4,13 +4,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_STATE, type CoordinatorState, type Decision, type WorkRequest, type WorkspaceStatus } from "../shared/model";
 import { lastAssistantText, previewBucket } from "../client/agent-preview";
-import { attentionCards, classifierFor, factsOf, forPerson, inboxGroups, reactionCount, sameFacts, toDirectory } from "../client/attention";
+import { attentionCards, classifierFor, factsOf, forPerson, inboxGroups, oldestFirstBy, reactionCount, sameFacts, toDirectory } from "../client/attention";
+import { decisionBadges, reportBadges, reviewBadges, summaryBadges } from "../client/card-badges";
 import { boardCells, indexDecisions, pullRequestState, rowColumn, signals, sortRows, unexplainedFiles } from "../client/board";
-import { asksForStopped, summaryForError, summaryForStopped } from "../client/card-summaries";
+import { asksForStopped, errorHeadline, summaryForError, summaryForStopped } from "../client/card-summaries";
 import { toAgentRef, toWorkspaceRef } from "../client/refs";
 import { breakSentences } from "../client/sentences";
 import { openRequestCounts, pickRecipient, requestsByWorkspace } from "../client/requests";
-import type { PermissionRequest } from "../client/permissions";
+import { isDestructiveCommand, type PermissionRequest } from "../client/permissions";
 
 // 화면 로직은 React 없이 시험한다. .tsx 는 이 파일들을 그리기만 한다.
 
@@ -267,4 +268,72 @@ test("sub-agent decisions, judgments and reports stay out of the inbox and the b
   assert.equal(reactionCount(shown, [], directoryOf({})), 1);
   // 하위 에이전트가 없으면 상태를 그대로 쓴다.
   assert.equal(forPerson(state, new Set()), state);
+});
+
+test("destructive commands get flagged even behind sudo, pipes and env vars; ordinary commands do not", () => {
+  const flagged = [
+    "rm -rf apps/report/.cache && pnpm build",
+    "sudo rm file",
+    "FOO=1 rm x",
+    "/bin/rm -f x",
+    "ls | xargs rm",
+    "git reset --hard HEAD~1",
+    "git clean -fd",
+    "git push --force origin feature",
+    "git branch -D old",
+    "git checkout -- .",
+    "git stash drop",
+    "find . -name '*.log' -delete",
+    'psql -c "DROP TABLE users"',
+    'psql -c "DELETE FROM users"',
+    "docker system prune -af",
+    "kubectl delete pod web",
+  ];
+  const safe = ["pnpm build", "echo perform", "git reset HEAD", "git push origin main", "git checkout main", "find . -name x", 'psql -c "DELETE FROM users WHERE id=1"', "docker ps", "npm run lint -- --fix"];
+  for (const command of flagged) assert.equal(isDestructiveCommand(command), true, command);
+  for (const command of safe) assert.equal(isDestructiveCommand(command), false, command);
+});
+
+test("error card title: the summary's ask, else the first line of the error cut to 160 characters", () => {
+  const summary = { id: "s1", agentId: "a1", workspaceId: "w1", trigger: "error" as const, decisionIds: [], status: "done" as const, at: "now", result: { before: "b", ask: " Retry the test. ", after: [], watchOut: [] }, error: null };
+  assert.equal(errorHeadline(summary, "API Error: 429"), "Retry the test.");
+  assert.equal(errorHeadline({ ...summary, status: "running", result: null }, "\n  API Error: 429\n{json}"), "API Error: 429");
+  assert.equal(errorHeadline(null, "x".repeat(200))?.length, 160);
+  assert.equal(errorHeadline(null, null), null);
+});
+
+test("inbox cards of different kinds line up oldest first; unknown times go last and ties keep their order", () => {
+  const items = [
+    { id: "decision", at: "2026-11-27T10:12:00Z" },
+    { id: "unknown", at: null },
+    { id: "error", at: "2026-11-27T09:00:00Z" },
+    { id: "question", at: "2026-11-27T10:00:00Z" },
+    { id: "permission", at: "2026-11-27T10:12:00Z" },
+  ];
+  assert.deepEqual(oldestFirstBy(items, (item) => item.at).map((item) => item.id), ["error", "question", "decision", "permission", "unknown"]);
+});
+
+test("the waiting time of a permission or error card is when the agent started waiting, not its last activity", () => {
+  const facts = factsOf({ pendingPermissions: [permission("t1", "tool")], lastError: null, attentionTimestamp: "2026-11-27T09:00:00Z", updatedAt: "2026-11-27T09:05:00Z" });
+  assert.equal(toDirectory(new Map([["a1", facts]])).since.get("a1"), "2026-11-27T09:00:00Z");
+  // 기다리는 것이 없는 에이전트는 시각을 남기지 않는다.
+  const idle = factsOf({ pendingPermissions: [], lastError: null, updatedAt: "2026-11-27T09:05:00Z" });
+  assert.equal(toDirectory(new Map([["a2", idle]])).since.has("a2"), false);
+});
+
+test("risk badges: assumption, hard or impossible to undo, summary cautions, blocked or unconfirmed reports", () => {
+  const assumed = decision({ evidence: [{ basis: "assumption", text: "a" }] });
+  const costly = decision({ reversible: "costly" });
+  const never = decision({ reversible: "irreversible" });
+  assert.deepEqual(decisionBadges([decision({})]), []);
+  assert.deepEqual(decisionBadges([assumed, costly]).map((item) => item.key), ["assumption", "costly"]);
+  // 되돌릴 수 없음이 있으면 되돌리기 어려움은 겹쳐 달지 않는다.
+  assert.deepEqual(decisionBadges([costly, never]).map((item) => item.key), ["irreversible"]);
+  assert.deepEqual(reviewBadges([assumed, decision({ restsOnAssumption: true }), decision({})]), [{ key: "assumptionCount", tone: "warning", count: 2 }]);
+  const summary = { id: "s1", agentId: "a1", workspaceId: "w1", trigger: "decision" as const, decisionIds: [], status: "done" as const, at: "now", result: { before: "b", ask: "a", after: [], watchOut: ["overlap", "assumption"] }, error: null };
+  assert.deepEqual(summaryBadges(summary), [{ key: "watchOut", tone: "warning", count: 2 }]);
+  assert.deepEqual(summaryBadges({ ...summary, status: "running" }), []);
+  const report = { id: "r1", agentId: "a1", workspaceId: "w1", projectId: "p1", at: "now", status: "done" as const, summary: "s", evidence: [{ basis: "verified" as const, text: "t" }], files: [], review: null, closed: false, callId: null };
+  assert.deepEqual(reportBadges(report), []);
+  assert.deepEqual(reportBadges({ ...report, status: "blocked", review: { verdict: "needsPerson", note: null, at: "now" } }).map((item) => item.key), ["blocked", "unverified"]);
 });

@@ -56,6 +56,13 @@ export function askMessage(text: string): string {
 }
 
 /**
+ * 에러 카드의 '이어서 하라고 보내기'. 요청 한도·네트워크처럼 다시 하면 풀리는 에러가 많아, 사람이 매번 같은 지시를 쓰지 않게 한다.
+ * 같은 에러가 다시 나면 고치려 들지 말고 멈춰서 알리라고 덧붙인다. 그러지 않으면 에이전트가 원인을 모른 채 같은 시도를 되풀이한다.
+ */
+export const CONTINUE_MESSAGE =
+  "Your last turn stopped with an error. Continue from where you stopped. If the same error happens again, stop and tell me what failed instead of retrying.";
+
+/**
  * '요청받은 것'에 보일 한 덩어리. text 는 사람이 에이전트 대화에 직접 쓴 말이나 알아보지 못한 글이다. 나머지는 플러그인이 보낸
  * 메시지에서 사람이 고르거나 쓴 것만 꺼낸 것이다.
  */
