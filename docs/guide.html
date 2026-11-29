@@ -128,7 +128,7 @@
         <div class="col-title">일하는 쪽</div>
         <div class="box worker"><b>워커 에이전트</b><small>지켜보는 프로젝트에서 사람이 띄운 에이전트. 도구 4개를 받음</small></div>
         <div class="box worker"><b>그 밖의 에이전트</b><small>다른 프로젝트. 권한·질문·에러만 수집</small></div>
-        <div class="box code"><b>하위 에이전트 (제외)</b><small>다른 에이전트가 띄운 것. 부모가 처리하고 카드에 안 올림</small></div>
+        <div class="box code"><b>하위 에이전트 (제외)</b><small>다른 에이전트가 띄운 것. 부모가 처리하고 카드에 안 올림. 그 보고는 부모 대화에서 사람 말로 보지 않음</small></div>
       </div>
       <div class="arrow"><span>→</span></div>
       <div class="col">
@@ -141,8 +141,8 @@
       <div class="arrow"><span>→</span></div>
       <div class="col">
         <div class="col-title">사람이 보는 쪽 (인박스)</div>
-        <div class="box react"><b>내 결정 필요</b><small>일이 멈춰 나를 기다림 · 사이드바 숫자에 셈</small></div>
-        <div class="box review"><b>확인 필요</b><small>일은 계속됨 · 나중에 몰아서 확인 · 세지 않음</small></div>
+        <div class="box react"><b>내 결정 필요</b><small>일이 멈춰 나를 기다림 · 인박스 탭·사이드바 숫자에 셈</small></div>
+        <div class="box review"><b>확인 필요</b><small>일은 계속됨 · 나중에 몰아서 확인 · 인박스 탭·사이드바 숫자에 셈</small></div>
         <div class="box person"><b>사람의 답</b><small>outbox → 에이전트가 쉴 때 메시지 하나로</small></div>
       </div>
     </div>
@@ -165,6 +165,7 @@
           <dt>언제</dt><dd>정상으로 끝난 턴마다 · 항상 켜짐 (이미 읽은 메시지는 건너뜀)</dd>
           <dt>모델</dt><dd>코디네이터 모델 · 일회용 · 동시 2개</dd>
           <dt>하는 일</dt><dd>그 세션 하나를 읽고 question / review / idle 판정 → 카드. 마지막 메시지에서 사람에게 맡긴 일 → 내가 할 일 카드 (다른 카드가 있거나 에이전트가 다시 일해도)</dd>
+          <dt>읽는 것</dt><dd>이 턴의 대화 + 질문 창에서 고른 답. 다른 에이전트·하위 에이전트의 보고는 사람 말이 아님. 긴 메시지는 가운데를 줄여 끝을 남김 (아래 5 · 대화 재료)</dd>
           <dt>말 걸기</dt><dd class="no-talk">안 함 (카드만)</dd>
         </dl>
       </div>
@@ -203,14 +204,14 @@
     <table>
       <thead><tr><th>카드</th><th>만드는 쪽</th><th>생기는 조건</th><th>위치</th><th>숫자</th></tr></thead>
       <tbody>
-        <tr><td><b>권한 요청 · 질문 창</b></td><td><span class="pill p-gray">코드</span></td><td>에이전트가 권한을 묻거나 질문 창(AskUserQuestion)을 띄움. 모든 프로젝트</td><td><span class="pill p-red">내 결정 필요</span></td><td>요청마다 1</td></tr>
+        <tr><td><b>권한 요청 · 질문 창</b></td><td><span class="pill p-gray">코드</span></td><td>에이전트가 권한을 묻거나 질문 창을 띄움(provider 와 관계없이 Paseo 권한 요청으로 받음). 모든 프로젝트</td><td><span class="pill p-red">내 결정 필요</span></td><td>요청마다 1</td></tr>
         <tr><td><b>에러</b></td><td><span class="pill p-gray">코드</span></td><td>턴 실패. 모든 프로젝트</td><td><span class="pill p-red">내 결정 필요</span></td><td>에이전트마다 1</td></tr>
         <tr><td><b>멈춘 결정</b></td><td><span class="pill p-gray">코드</span> + <span class="pill p-yellow">요약</span></td><td><code>record_decision</code> 이 멈춤 규칙에 걸림 (아래 5). 턴이 끝나거나 질문 창이 뜰 때까지 <code>기록하는 중</code>으로 접힘</td><td><span class="pill p-red">내 결정 필요</span></td><td>에이전트마다 1</td></tr>
         <tr><td><b>판정: question</b></td><td><span class="pill p-purple">질문 찾기</span> / <span class="pill p-green">코디네이터</span></td><td>에이전트가 말로 사람에게 묻고 턴을 끝냄 (위 카드가 없을 때)</td><td><span class="pill p-red">내 결정 필요</span></td><td>에이전트마다 1</td></tr>
-        <tr><td><b>작업 보고</b></td><td><span class="pill p-gray">코드</span> → <span class="pill p-green">코디네이터</span> 검토</td><td><code>report_work</code> 를 남김(한 줄 제목 + 보고 내용). 코디네이터가 verified 로 확인하면 닫힘</td><td><span class="pill p-yellow">확인 필요</span></td><td>안 셈</td></tr>
-        <tr><td><b>내가 할 일</b></td><td><span class="pill p-gray">코드</span> / <span class="pill p-purple">질문 찾기</span></td><td><code>request_action</code> 을 남김, 또는 질문 찾기가 턴 끝 메시지에서 뽑음 (같은 제목은 한 번). <code>했음</code> → 닫고 에이전트에게 알림 · <code>내리기</code> → 알리지 않고 닫음</td><td><span class="pill p-yellow">확인 필요</span></td><td>안 셈</td></tr>
-        <tr><td><b>판정: review</b></td><td><span class="pill p-purple">질문 찾기</span> / <span class="pill p-green">코디네이터</span></td><td>에이전트가 끝났다고 하거나 확인할 결과를 냄</td><td><span class="pill p-yellow">확인 필요</span></td><td>안 셈</td></tr>
-        <tr><td><b>진행한 결정</b></td><td><span class="pill p-gray">코드</span></td><td><code>record_decision</code> 이 멈춤 규칙에 안 걸림</td><td><span class="pill p-yellow">확인 필요</span></td><td>안 셈</td></tr>
+        <tr><td><b>작업 보고</b></td><td><span class="pill p-gray">코드</span> → <span class="pill p-green">코디네이터</span> 검토</td><td><code>report_work</code> 를 남김(한 줄 제목 + 보고 내용). 코디네이터가 verified 로 확인하면 닫힘</td><td><span class="pill p-yellow">확인 필요</span></td><td>보고마다 1</td></tr>
+        <tr><td><b>내가 할 일</b></td><td><span class="pill p-gray">코드</span> / <span class="pill p-purple">질문 찾기</span></td><td><code>request_action</code> 을 남김, 또는 질문 찾기가 턴 끝 메시지에서 뽑음 (같은 제목은 한 번). <code>했음</code> → 닫고 에이전트에게 알림 · <code>내리기</code> → 알리지 않고 닫음</td><td><span class="pill p-yellow">확인 필요</span></td><td>할 일마다 1</td></tr>
+        <tr><td><b>판정: review</b></td><td><span class="pill p-purple">질문 찾기</span> / <span class="pill p-green">코디네이터</span></td><td>에이전트가 끝났다고 하거나 확인할 결과를 냄</td><td><span class="pill p-yellow">확인 필요</span></td><td>에이전트마다 1</td></tr>
+        <tr><td><b>진행한 결정</b></td><td><span class="pill p-gray">코드</span></td><td><code>record_decision</code> 이 멈춤 규칙에 안 걸림</td><td><span class="pill p-yellow">확인 필요</span></td><td>결정마다 1</td></tr>
         <tr><td><b>판정: idle</b></td><td><span class="pill p-purple">질문 찾기</span> / <span class="pill p-green">코디네이터</span></td><td>사람이 할 일 없음</td><td><span class="pill p-gray">안 보임</span></td><td>—</td></tr>
       </tbody>
     </table>
@@ -337,10 +338,21 @@
         </ul>
       </div>
       <div class="rule">
-        <h4>사이드바 숫자</h4>
+        <h4>숫자</h4>
         <ul>
-          <li>내 결정 필요만 셈 (멈춘 결정·에러·question 은 에이전트마다 1, 권한은 요청마다 1). 접힌 멈춘 결정 카드도 셈</li>
-          <li>확인 필요는 세지 않음</li>
+          <li>내 결정 필요: 멈춘 결정·에러·question 은 에이전트마다 1, 권한은 요청마다 1. 접힌 멈춘 결정 카드도 셈</li>
+          <li>확인 필요: 진행한 결정은 결정마다 1, 보고·review·내가 할 일은 건마다 1</li>
+          <li>인박스 탭 = 내 결정 필요 + 확인 필요</li>
+          <li>사이드바 = 인박스 탭 + 추가 요청 탭(에이전트의 제안)</li>
+        </ul>
+      </div>
+      <div class="rule">
+        <h4>대화 재료 (질문 찾기·코디네이터·요약이 읽는 것)</h4>
+        <ul>
+          <li>사람 말: 사람이 보낸 메시지, 플러그인이 사람 대신 보낸 메시지, 질문 창에서 고른 답</li>
+          <li>질문 창은 Paseo 권한 hook 에서 직접 기록 → Claude · Codex 등 provider 와 관계없음</li>
+          <li>다른 에이전트의 말(하위 에이전트 보고·끝남 알림·맡긴 일)은 <code>[other agent]</code>. 사람 말이 아님</li>
+          <li>긴 메시지는 앞 30% · 끝 70%를 남겨 결론을 지킴</li>
         </ul>
       </div>
       <div class="rule">
