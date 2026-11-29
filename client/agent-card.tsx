@@ -71,7 +71,6 @@ function SubSessionRow({ agentRef, ctx }: { agentRef: AgentRef; ctx: ViewContext
       <Text style={{ color: stateColor(state, ctx.theme), fontSize: ctx.fonts.meta }}>{ctx.t(`states.${state}`)}</Text>
       {ctx.navigation ? (
         <CtaButton
-          size="sm"
           label={ctx.t("card.open")}
           accessibilityLabel={ctx.t("common.openNamed", { name: title })}
           theme={ctx.theme}
@@ -158,7 +157,6 @@ export function AgentCard({
         </Text>
         {ctx.navigation ? (
           <CtaButton
-            size="sm"
             label={ctx.t("card.open")}
             accessibilityLabel={ctx.t("common.openNamed", { name: title })}
             theme={ctx.theme}

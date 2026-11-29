@@ -61,7 +61,6 @@ export function DiffToggle({ workspaceId, files, ctx }: { workspaceId: string; f
     <View style={{ gap: SPACE.md }}>
       <View style={{ flexDirection: "row" }}>
         <CtaButton
-          size="sm"
           label={open ? `▾ ${ctx.t("decision.hideDiff")}` : `▸ ${ctx.t("decision.showDiff", { count: files.length })}`}
           theme={ctx.theme}
           onPress={() => setOpen((value) => !value)}

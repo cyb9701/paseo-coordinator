@@ -90,9 +90,9 @@ function WorkspaceCell({
       {requests.suggested ? <Text style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta }}>{ctx.t("board.requestsSuggested", { count: requests.suggested })}</Text> : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm, marginTop: SPACE.xs }}>
         {flags ? (
-          <CtaButton size="sm" label={panel === "review" ? `▾ ${ctx.t("board.review")}` : `▸ ${ctx.t("board.review")}`} theme={ctx.theme} onPress={() => onPanel(panel === "review" ? null : "review")} />
+          <CtaButton label={panel === "review" ? `▾ ${ctx.t("board.review")}` : `▸ ${ctx.t("board.review")}`} theme={ctx.theme} onPress={() => onPanel(panel === "review" ? null : "review")} />
         ) : null}
-        <CtaButton size="sm" label={panel === "request" ? `▾ ${ctx.t("board.addRequest")}` : `+ ${ctx.t("board.addRequest")}`} theme={ctx.theme} onPress={() => onPanel(panel === "request" ? null : "request")} />
+        <CtaButton label={panel === "request" ? `▾ ${ctx.t("board.addRequest")}` : `+ ${ctx.t("board.addRequest")}`} theme={ctx.theme} onPress={() => onPanel(panel === "request" ? null : "request")} />
       </View>
     </View>
   );
@@ -300,7 +300,7 @@ export function ProgressBoard({ ctx }: { ctx: ViewContext }) {
         <Muted text={projectIds.length ? ctx.t("board.hint") : ctx.t("board.noProjects")} ctx={ctx} />
         <View style={{ flex: 1 }} />
         {statuses.data && projectIds.length ? <Muted text={ctx.t("board.checked", { ago: formatAgo(statuses.data.at, ctx.now, ctx.t) })} ctx={ctx} /> : null}
-        {projectIds.length ? <CtaButton size="sm" label={ctx.t("board.refresh")} disabled={refreshing} theme={ctx.theme} onPress={() => void refresh()} /> : null}
+        {projectIds.length ? <CtaButton label={ctx.t("board.refresh")} disabled={refreshing} theme={ctx.theme} onPress={() => void refresh()} /> : null}
       </View>
       <ErrorLine error={statuses.error} ctx={ctx} />
       {rows.length === 0 ? <Muted text={ctx.t("board.empty")} ctx={ctx} /> : null}

@@ -27,8 +27,8 @@ export const SPACE = { xxs: 2, xs: 4, sm: 6, md: 8, lg: 12, xl: 16, xxl: 24 } as
 /** 모서리. 칩과 작은 표시는 sm, 버튼·입력·안쪽 상자는 md, 카드는 lg 다. */
 export const RADIUS = { sm: 6, md: 8, lg: 12 } as const;
 
-/** 누르는 것의 높이. 결정하는 버튼과 탭은 md, 보조 동작과 보기 전환은 sm 이다. */
-export const CONTROL = { sm: 28, md: 36 } as const;
+/** 누르는 것의 높이. 버튼, 탭, 한 줄 입력 칸이 모두 같은 높이라 한 줄에 놓여도 가지런하다. */
+export const CONTROL = { md: 36 } as const;
 
 /**
  * 줄 높이 비율. 화면마다 1.35~1.5 를 따로 쓰면 같은 크기 글도 줄 간격이 달라 보인다. 제목은 촘촘하게(여러 줄이어도 한 덩어리로 읽히게),
@@ -89,8 +89,8 @@ type Tone = "primary" | "neutral";
 
 /**
  * 클릭 영역이 분명한 박스형 버튼. 글자만 있는 버튼은 눌리는 곳인지 알기 어려워서 플러그인의 모든 동작 버튼은 이것을 쓴다.
- * 결정하는 버튼(허용, 거절, 답 보내기, 맞음, 확인함 등)은 모든 카드에서 기본 크기로 맞춘다. sm 은 보조 동작(먼저 묻기, 에이전트 열기, 지시 쓰기,
- * 내리기)과 펼치기·새로 읽기처럼 보기만 바꾸는 버튼에 쓴다. 크기가 같으면 무엇이 주 동작인지 매번 글자를 읽어 찾아야 한다.
+ * 모든 버튼은 같은 크기다. 결정 버튼과 보조 버튼의 크기가 다르면 한 줄에 놓였을 때 높이가 들쭉날쭉해 보인다. 주 동작은 크기 대신
+ * tone="primary"(강조 배경)로 구분한다.
  */
 export function CtaButton({
   label,
@@ -99,7 +99,6 @@ export function CtaButton({
   tone = "neutral",
   disabled = false,
   accessibilityLabel,
-  size = "md",
 }: {
   label: string;
   onPress(): void;
@@ -107,12 +106,9 @@ export function CtaButton({
   tone?: Tone;
   disabled?: boolean;
   accessibilityLabel?: string;
-  size?: "sm" | "md";
 }) {
   const fonts = useFonts();
   const primary = tone === "primary";
-  // 작은 버튼은 보조 동작이라 배경을 비워 주 버튼보다 가볍게 보인다. 테두리는 남겨 눌리는 곳인지는 알 수 있게 한다.
-  const quiet = size === "sm" && !primary;
   return (
     <Pressable
       accessibilityRole="button"
@@ -121,22 +117,22 @@ export function CtaButton({
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
-        minHeight: size === "sm" ? CONTROL.sm : CONTROL.md,
-        paddingHorizontal: size === "sm" ? 10 : 14,
+        minHeight: CONTROL.md,
+        paddingHorizontal: 14,
         justifyContent: "center",
         alignItems: "center",
         borderRadius: RADIUS.md,
         borderWidth: 1,
         borderColor: primary ? theme.colors.accent : theme.colors.border,
-        backgroundColor: primary ? theme.colors.accent : quiet ? (pressed ? theme.colors.surface2 : "transparent") : pressed ? theme.colors.surface1 : theme.colors.surface2,
+        backgroundColor: primary ? theme.colors.accent : pressed ? theme.colors.surface1 : theme.colors.surface2,
         opacity: disabled ? 0.45 : pressed ? 0.85 : 1,
       })}
     >
       <Text
         style={{
-          color: primary ? theme.colors.accentForeground : quiet ? theme.colors.foregroundMuted : theme.colors.foreground,
-          fontSize: size === "sm" ? fonts.meta : fonts.label,
-          fontWeight: quiet ? "500" : "600",
+          color: primary ? theme.colors.accentForeground : theme.colors.foreground,
+          fontSize: fonts.label,
+          fontWeight: "600",
         }}
       >
         {label}
@@ -341,13 +337,12 @@ export function Fold({ items, ctx, leading }: { items: readonly (FoldItem | null
   const shown = items.filter((item): item is FoldItem => Boolean(item));
   if (shown.length === 0) return leading ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>{leading}</View> : null;
   const hint = shown.map((item) => (item.count ? `${item.label} ${item.count}` : item.label)).join(" · ");
-  // leading 은 카드의 보조 버튼(먼저 묻기, 에이전트 열기 등)이다. 펼치기 버튼과 같은 작은 크기라 한 줄에 모아 카드 높이를 줄인다.
+  // leading 은 카드의 보조 버튼(먼저 묻기, 에이전트 열기 등)이다. 펼치기 버튼과 한 줄에 모아 카드 높이를 줄인다.
   return (
     <View style={{ gap: SPACE.md }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
         {leading}
         <CtaButton
-          size="sm"
           label={open ? `▾ ${ctx.t("fold.hide")}` : `▸ ${ctx.t("fold.show")}`}
           accessibilityLabel={`${open ? ctx.t("fold.hide") : ctx.t("fold.show")}: ${hint}`}
           theme={ctx.theme}

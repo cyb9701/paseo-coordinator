@@ -246,7 +246,6 @@ export function WorkspaceReview({
         <View>
           <View style={{ flexDirection: "row", paddingBottom: SPACE.sm }}>
             <CtaButton
-              size="sm"
               label={showSettled ? `▾ ${ctx.t("review.hideSettled")}` : `▸ ${ctx.t("review.showSettled", { count: settled.length })}`}
               theme={ctx.theme}
               onPress={() => setShowSettled((value) => !value)}

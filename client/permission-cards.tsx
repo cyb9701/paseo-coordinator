@@ -46,12 +46,11 @@ export function agentHead(kind: CardKind, title: string, agent: CardAgent, extra
   return { kind, title, workspaceId: agent.workspaceId, hostId: agent.hostId, agentName: agent.title, since: agent.since, ...extra };
 }
 
-/** 에이전트 열기. 카드에서 끝낼 수 없을 때 가는 길이라 보조 동작(작은 버튼)이다. */
+/** 에이전트 열기. 카드에서 끝낼 수 없을 때 가는 길이라 보조 동작이다. */
 export function OpenAgentButton({ agent, ctx }: { agent: Pick<CardAgent, "agentId" | "hostId">; ctx: ViewContext }) {
   if (!ctx.navigation) return null;
   return (
     <CtaButton
-      size="sm"
       label={ctx.t("common.openAgent")}
       theme={ctx.theme}
       onPress={() => ctx.navigation?.openAgent({ agentId: agent.agentId, serverId: agent.hostId })}
@@ -226,7 +225,6 @@ export function PermissionBody({ request, agent, ctx }: { request: PermissionReq
           ))
         )}
         <CtaButton
-          size="sm"
           label={instructing ? ctx.t("common.closeInstruct") : ctx.t("common.instruct")}
           disabled={busy}
           theme={ctx.theme}

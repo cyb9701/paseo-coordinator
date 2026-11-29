@@ -132,7 +132,7 @@ export function StoppedCard({ agentId, decisions, ctx }: { agentId: string; deci
   const changed = Object.values(choices).some(Boolean);
   const ready = covering?.status === "done" ? covering.result : null;
   const askButton = (
-    <CtaButton size="sm" label={asking ? ctx.t("common.closeInstruct") : ctx.t("stopped.ask")} theme={ctx.theme} onPress={() => setAsking((value) => !value)} />
+    <CtaButton label={asking ? ctx.t("common.closeInstruct") : ctx.t("stopped.ask")} theme={ctx.theme} onPress={() => setAsking((value) => !value)} />
   );
   return (
     <InboxCard

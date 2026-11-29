@@ -95,7 +95,7 @@ export function CoordinatorBar({ ctx }: { ctx: ViewContext }) {
       {exists ? null : (
         <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>{ctx.t("coordinator.intro")}</Text>
       )}
-      {/* 다이제스트만 주 동작이다. 메시지와 세션 열기는 가끔 쓰는 보조 동작이라 작게 둔다. */}
+      {/* 다이제스트만 주 동작이다. 메시지와 세션 열기는 가끔 쓰는 보조 동작이라 강조하지 않는다. */}
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
         <CtaButton
           label={busy ? ctx.t("coordinator.digestRunning") : ctx.t("coordinator.digest")}
@@ -105,9 +105,9 @@ export function CoordinatorBar({ ctx }: { ctx: ViewContext }) {
           theme={ctx.theme}
           onPress={() => digest.mutate()}
         />
-        <CtaButton size="sm" label={writing ? ctx.t("common.closeInstruct") : ctx.t("coordinator.write")} disabled={!hasProjects} theme={ctx.theme} onPress={() => setWriting((value) => !value)} />
+        <CtaButton label={writing ? ctx.t("common.closeInstruct") : ctx.t("coordinator.write")} disabled={!hasProjects} theme={ctx.theme} onPress={() => setWriting((value) => !value)} />
         {ctx.navigation && agentId && agent ? (
-          <CtaButton size="sm" label={ctx.t("coordinator.open")} theme={ctx.theme} onPress={() => ctx.navigation?.openAgent({ agentId, serverId: agent.hostId })} />
+          <CtaButton label={ctx.t("coordinator.open")} theme={ctx.theme} onPress={() => ctx.navigation?.openAgent({ agentId, serverId: agent.hostId })} />
         ) : null}
       </View>
       {hasProjects ? null : <Muted text={ctx.t("coordinator.noProjects")} ctx={ctx} />}
@@ -208,7 +208,7 @@ export function QuestionJudgmentCard({ judgment, ctx }: { judgment: Judgment; ct
       {reply.data?.delivery === "queued" ? <Muted text={ctx.t("common.queued")} ctx={ctx} /> : null}
       <ErrorLine error={reply.error ?? dismiss.error} ctx={ctx} />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.md }}>
-        <CtaButton size="sm" label={ctx.t("judgment.dismiss")} disabled={dismiss.isPending || done} theme={ctx.theme} onPress={() => dismiss.mutate()} />
+        <CtaButton label={ctx.t("judgment.dismiss")} disabled={dismiss.isPending || done} theme={ctx.theme} onPress={() => dismiss.mutate()} />
         <OpenAgentButton agent={agent} ctx={ctx} />
       </View>
     </InboxCard>

@@ -18,7 +18,7 @@ export function SummaryBlock({ summary, agentId, ctx }: { summary: Summary | nul
   const call = useRpc(summarizeRpc);
   const request = useMutation({ mutationFn: () => call({ agentId, language }) });
   const again = (label: string) => (
-    <CtaButton size="sm" label={label} disabled={request.isPending} theme={ctx.theme} onPress={() => request.mutate()} />
+    <CtaButton label={label} disabled={request.isPending} theme={ctx.theme} onPress={() => request.mutate()} />
   );
   if (!summary) {
     return (

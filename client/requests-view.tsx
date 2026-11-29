@@ -142,7 +142,7 @@ function WorkspaceRequests({ workspaceId, requests, ctx }: { workspaceId: string
         {workspace ? <Muted text={workspace.project} ctx={ctx} /> : null}
         <Text style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, fontWeight: "600", flexShrink: 1 }}>{workspace?.name ?? ctx.t("requests.closedWorkspace")}</Text>
         <View style={{ flex: 1 }} />
-        {workspace ? <CtaButton size="sm" label={composing ? ctx.t("common.closeInstruct") : ctx.t("requests.add")} theme={ctx.theme} onPress={() => setComposing((value) => !value)} /> : null}
+        {workspace ? <CtaButton label={composing ? ctx.t("common.closeInstruct") : ctx.t("requests.add")} theme={ctx.theme} onPress={() => setComposing((value) => !value)} /> : null}
       </View>
       {composing ? <RequestComposer workspaceId={workspaceId} onDone={() => setComposing(false)} ctx={ctx} /> : null}
       <View>
@@ -153,7 +153,7 @@ function WorkspaceRequests({ workspaceId, requests, ctx }: { workspaceId: string
       {sent.length ? (
         <View>
           <View style={{ flexDirection: "row" }}>
-            <CtaButton size="sm" label={showSent ? `▾ ${ctx.t("requests.hideSent")}` : `▸ ${ctx.t("requests.showSent", { count: sent.length })}`} theme={ctx.theme} onPress={() => setShowSent((value) => !value)} />
+            <CtaButton label={showSent ? `▾ ${ctx.t("requests.hideSent")}` : `▸ ${ctx.t("requests.showSent", { count: sent.length })}`} theme={ctx.theme} onPress={() => setShowSent((value) => !value)} />
           </View>
           {showSent ? sent.map((item) => <RequestRow key={item.id} request={item} ctx={ctx} />) : null}
         </View>
@@ -184,7 +184,7 @@ function WorkspacePickerComposer({ onClose, ctx }: { onClose(): void; ctx: ViewC
   return (
     <View style={{ gap: SPACE.md }}>
       <View style={{ flexDirection: "row" }}>
-        <CtaButton size="sm" label={ctx.t("common.closeInstruct")} theme={ctx.theme} onPress={onClose} />
+        <CtaButton label={ctx.t("common.closeInstruct")} theme={ctx.theme} onPress={onClose} />
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm }}>
         {workspaces.slice(0, 16).map((ref) => (
