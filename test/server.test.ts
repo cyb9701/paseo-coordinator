@@ -21,6 +21,8 @@ import { CoordinatorHome, coordinatorCharter, coordinatorTools, digestPrompt, re
 import { AutoJudge, parseJudgment } from "../server/judge";
 import { WorkspaceStatusReader } from "../server/workspace-status";
 import { WorkspaceDirectory } from "../server/workspaces";
+import { clipMiddle, exchangesOf, promptTurn, withQuestionWindows } from "../server/timeline";
+import { rememberQuestionWindow, resolveQuestionWindow } from "../server/question-windows";
 
 const base: DecisionInput = {
   title: "Tests in test/",
@@ -1029,4 +1031,132 @@ test("the coordinator does not list sub-agents as managed sessions", async () =>
   const { read, call } = await boardSetup([{ id: "a1", workspaceId: "w1" }]);
   const listing = (await call(read, {})) as { agentId: string }[];
   assert.deepEqual(listing.map((item) => item.agentId), ["a1"]);
+});
+
+test("question windows are recorded from the permission hooks whatever the provider, and placed in the conversation by time", async () => {
+  const store = await tempStore();
+  // 질문 문장으로 묻고 답하는 창, header 로만 묻는 창(다른 provider), 코디네이터의 '먼저 묻기'로 닫힌 창, 건너뛴 창.
+  await rememberQuestionWindow(store, "a1", { id: "q1", input: { questions: [{ question: "무엇을 고칠까요?", header: "수정" }, { question: "배지 색은?" }] } });
+  await resolveQuestionWindow(store, "a1", "q1", { behavior: "allow", updatedInput: { answers: { "무엇을 고칠까요?": "모두 수정", "배지 색은?": "PIKA 블루 #0064ff 유지" } } });
+  await rememberQuestionWindow(store, "a1", { id: "permission-item_1", input: { questions: [{ header: "Question 1" }] } });
+  await resolveQuestionWindow(store, "a1", "permission-item_1", { behavior: "allow", updatedInput: { answers: { "Question 1": ["전체 배경", "메인 탭"] } } });
+  await rememberQuestionWindow(store, "a1", { id: "q3", input: { questions: [{ question: "확정할까요?" }] } });
+  await resolveQuestionWindow(store, "a1", "q3", { behavior: "deny", message: askMessage("SEED 초록은 무엇이야?") });
+  await rememberQuestionWindow(store, "a1", { id: "q4", input: { questions: [{ question: "건너뛸 질문" }] } });
+  await resolveQuestionWindow(store, "a1", "q4", { behavior: "deny" });
+  // 남겨 두지 않은 창(플러그인이 꺼져 있던 동안 뜬 창)은 무엇을 물었는지 몰라 남기지 않는다.
+  await resolveQuestionWindow(store, "a1", "unknown", { behavior: "allow", updatedInput: { answers: { q: "a" } } });
+  const windows = (await store.read()).questionWindows;
+  assert.deepEqual(
+    windows.map((item) => [item.id, item.questions, item.outcome, item.text]),
+    [
+      ["q1", ["무엇을 고칠까요?", "배지 색은?"], "answered", "무엇을 고칠까요?: 모두 수정\n배지 색은?: PIKA 블루 #0064ff 유지"],
+      ["permission-item_1", ["Question 1"], "answered", "Question 1: 전체 배경, 메인 탭"],
+      ["q3", ["확정할까요?"], "declined", askMessage("SEED 초록은 무엇이야?")],
+      ["q4", ["건너뛸 질문"], "declined", null],
+    ],
+  );
+  // 시각 순서대로 끼운다. 대화의 첫 줄보다 먼저 닫힌 창은 읽은 범위 밖이라 뺀다. 다른 에이전트의 창은 끼우지 않는다.
+  const at = (minute: number) => `2026-11-29T13:${String(minute).padStart(2, "0")}:00.000Z`;
+  const placed = [
+    { ...windows[0]!, resolvedAt: at(31) },
+    { ...windows[1]!, resolvedAt: at(33) },
+    { ...windows[2]!, resolvedAt: at(35) },
+    { ...windows[3]!, resolvedAt: at(36) },
+    { ...windows[0]!, id: "old", resolvedAt: at(1) },
+    { ...windows[0]!, id: "other", agentId: "a2", resolvedAt: at(31) },
+  ];
+  const conversation = [
+    { role: "user" as const, text: "커밋하고 /impl-check 검사 진행해줘.", at: at(10) },
+    { role: "agent" as const, text: "2e 대기: 두 표를 읽고 답해 주세요.", at: at(15) },
+    { role: "agent" as const, text: "두 답을 러너에 전했습니다.", at: at(32) },
+  ];
+  assert.deepEqual(
+    withQuestionWindows(conversation, placed, "a1").map((item) => [item.role, item.text]),
+    [
+      ["user", "커밋하고 /impl-check 검사 진행해줘."],
+      ["agent", "2e 대기: 두 표를 읽고 답해 주세요."],
+      ["answer", "무엇을 고칠까요?: 모두 수정\n배지 색은?: PIKA 블루 #0064ff 유지"],
+      ["agent", "두 답을 러너에 전했습니다."],
+      ["answer", "Question 1: 전체 배경, 메인 탭"],
+      ["user", askMessage("SEED 초록은 무엇이야?")],
+      ["answer", "(declined to answer)"],
+    ],
+  );
+});
+
+test("reports and messages from other agents or tools are not the person's words", () => {
+  const entries = [
+    { item: { type: "user_message", text: "로고 시안을 만들어 줘." }, timestamp: "t1" },
+    // Paseo 가 다른 에이전트의 말에 붙이는 출처. 하위 에이전트의 끝남 알림이든 다른 에이전트가 맡긴 일이든 사람의 말이 아니다.
+    {
+      item: {
+        type: "tool_call",
+        callId: "paseo-agent-message:1",
+        name: "agent_message",
+        status: "completed",
+        error: null,
+        detail: { type: "plain_text", text: "…" },
+        agentMessage: { event: "finished", sender: { id: "7b84", title: "로고 시안 L1 (Codex)" }, text: "Agent 7b84 finished.\n\n시안 3종을 완성했습니다." },
+      },
+      timestamp: "t2",
+    },
+    // provider 의 도구가 하위 에이전트 보고를 사람 메시지 자리에 태그로 감싸 넣었다.
+    { item: { type: "user_message", text: '<agent-message from="a49e">\n[Subagent hand-back] 조사를 마쳤습니다.\n</agent-message>' }, timestamp: "t3" },
+    // 태그로 시작해도 글 전체가 태그 하나로 감싸이지 않았으면 사람의 말이다.
+    { item: { type: "user_message", text: "<Button> 컴포넌트 색을 바꿔 줘" }, timestamp: "t4" },
+  ];
+  const exchanges = exchangesOf(entries as never);
+  assert.deepEqual(
+    exchanges.map((item) => item.role),
+    ["user", "relay", "relay", "user"],
+  );
+  assert.match(exchanges[1]!.text, /^\(finished from agent "로고 시안 L1 \(Codex\)"\) Agent 7b84 finished\./);
+  assert.equal(promptTurn(exchanges[2]!, 1000).role, "other agent");
+});
+
+test("a long message is shortened in the middle so its end stays", () => {
+  const text = `${"표 ".repeat(3000)}결론: 답을 전했고 고치는 중입니다.`;
+  const clipped = clipMiddle(text, 1000);
+  assert.ok(clipped.length < 1100);
+  assert.ok(clipped.startsWith("표 표"));
+  assert.ok(clipped.endsWith("결론: 답을 전했고 고치는 중입니다."));
+  assert.equal(clipMiddle("짧은 글", 1000), "짧은 글");
+});
+
+
+test("the question finder sees the person's answer and the agent's last message after a long table, not only the table", async () => {
+  const answer = { kind: "idle", question: null, recommendation: null, reason: null, needsInput: null, check: null, options: [] };
+  const { store, created, judge, fake } = await judgeSetup([{ id: "a1", workspaceId: "w1" }], answer);
+  // 사람 메시지 뒤로 진행 보고, 하위 에이전트 보고, 3000자가 넘는 표가 이어지고, 질문 창에서 답한 뒤 에이전트가 답을 전했다고 말하고 턴을 끝냈다.
+  const table = `[impl-check] 2e 대기: 아래 두 표를 읽고 답해 주세요.\n${"| 1 | Important | frame-shell.tsx | 문제 | 시나리오 | 수정 |\n".repeat(80)}`;
+  const entries = [
+    { item: { type: "user_message", text: "커밋하고 /impl-check 검사 진행해줘." }, timestamp: "2026-11-29T13:00:40.000Z" },
+    { item: { type: "assistant_message", text: "[impl-check] 진행 1 · simplify 완료" }, timestamp: "2026-11-29T13:10:00.000Z" },
+    { item: { type: "user_message", text: '<agent-message from="a49e">\n[Subagent hand-back] 2e 대기: 답해 주세요.\n</agent-message>' }, timestamp: "2026-11-29T13:15:27.000Z" },
+    { item: { type: "assistant_message", text: table }, timestamp: "2026-11-29T13:15:49.000Z" },
+    { item: { type: "assistant_message", text: "I passed both answers to the runner. It's now applying the fixes." }, timestamp: "2026-11-29T13:32:07.000Z" },
+    // 턴 끝 hook 이 쌓인 메시지를 보내 다음 턴이 바로 시작됐다. 이 턴의 판정에 들어가면 안 된다.
+    { item: { type: "assistant_message", text: "NEXT TURN TEXT" }, timestamp: "2026-11-29T13:32:30.000Z" },
+  ];
+  const agents = fake.paseo.agents as unknown as { ref: (id: string) => Record<string, unknown> };
+  const ref = agents.ref.bind(agents);
+  agents.ref = (id: string) => ({ ...ref(id), timeline: { refetch: async () => ({ entries }) } });
+  await store.update((state) => ({
+    state: {
+      ...state,
+      questionWindows: [
+        { id: "q1", agentId: "a1", questions: ["무엇을 고칠까요?"], askedAt: "2026-11-29T13:16:18.000Z", outcome: "answered" as const, text: "무엇을 고칠까요?: 모두 수정", resolvedAt: "2026-11-29T13:31:31.000Z" },
+      ],
+    },
+    result: undefined,
+  }));
+  judge.request(fake.paseo, "a1", "2026-11-29T13:32:10.000Z");
+  await judge.idle();
+  const prompt = created[0]!.prompt ?? "";
+  assert.match(prompt, /\[other agent\] <agent-message/);
+  assert.match(prompt, /…\(\d+ characters omitted\)…/);
+  assert.match(prompt, /\[user\] \[answered the agent's question window\] 무엇을 고칠까요\?: 모두 수정\n\n\[agent\] I passed both answers/);
+  assert.ok(prompt.trimEnd().endsWith("[agent] I passed both answers to the runner. It's now applying the fixes."));
+  assert.ok(!prompt.includes("NEXT TURN TEXT"));
 });

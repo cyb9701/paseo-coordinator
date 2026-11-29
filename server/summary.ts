@@ -1,13 +1,12 @@
 /// <reference types="node" />
 
 import { z } from "zod";
-import { describeSentMessage } from "../shared/messages";
 import { type CoordinatorSettings, type Language, outputLanguage } from "../shared/settings";
 import { type CoordinatorState, type Decision, type Summary, summaryResultSchema } from "../shared/model";
 import type { PaseoApi } from "./paseo-api";
 import type { CoordinatorHome } from "./coordinator";
 import { type StateStore, nextId } from "./store";
-import { mergeRuns, recentExchanges } from "./timeline";
+import { clipMiddle, mergeRuns, promptTurn, recentExchanges } from "./timeline";
 import type { WorkspaceStatusReader } from "./workspace-status";
 import type { WorkspaceDirectory } from "./workspaces";
 
@@ -168,7 +167,7 @@ export class Summarizer {
     language: Language | null,
   ): Promise<string> {
     const [exchanges, entry, snapshot] = await Promise.all([
-      recentExchanges(paseo, agentId).then(mergeRuns).catch(() => []),
+      recentExchanges(paseo, agentId, 200, state.questionWindows).then(mergeRuns).catch(() => []),
       this.directory.find(paseo, workspaceId).catch(() => null),
       paseo.agents.ref(agentId).refresh().catch(() => null),
     ]);
@@ -176,7 +175,10 @@ export class Summarizer {
     const statuses = entry ? await this.statuses.read(paseo, settingsProjects(await this.readSettings().catch(() => null), entry.projectId)).catch(() => []) : [];
     const status = statuses.find((item) => item.workspaceId === workspaceId);
     // 플러그인이 사람 대신 보낸 메시지도 사람 메시지로 남는다. 원문은 길고 에이전트용이라, 사람이 한 일만 한 줄로 줄여 넣는다.
-    const users = exchanges.filter((item) => item.role === "user").map((item) => ({ ...item, text: describeSentMessage(item.text) }));
+    // 질문 창에서 고른 답도 사람이 한 일이다. 빼면 요약이 "에이전트가 묻고 기다린다"고 쓴다. 맨 앞 줄은 처음 맡긴 일이라 사람 메시지에서 고른다.
+    const people = exchanges.filter((item) => item.role === "user" || item.role === "answer");
+    const first = people.find((item) => item.role === "user") ?? people[0];
+    const users = first ? [first, ...people.filter((item) => item !== first).slice(-3)] : [];
     const lastAgent = [...exchanges].reverse().find((item) => item.role === "agent");
     const errors = exchanges.filter((item) => item.role === "error").slice(-2);
     const earlier = state.decisions.filter((item) => item.workspaceId === workspaceId && item.status !== "waiting").slice(-15);
@@ -186,12 +188,12 @@ export class Summarizer {
       `Write every field in ${language === "ko" ? "Korean" : language === "en" ? "English" : "the language the person writes to the agent in"}. Keep code identifiers, file paths and commands as they are.`,
       `Trigger: ${trigger === "decision" ? "the agent stopped and waits for the person's decision" : trigger === "error" ? "the agent's turn failed" : "the person asked for a summary"}.`,
       `Workspace: ${entry ? `${entry.title ?? entry.name} (project ${entry.projectDisplayName}, branch ${entry.gitRuntime?.currentBranch ?? "unknown"})` : workspaceId}`,
-      `Agent: ${snapshot?.agent.title ?? agentId}, status ${snapshot?.agent.status ?? "unknown"}${snapshot?.agent.lastError ? `, last error: ${clip(snapshot.agent.lastError, 1000)}` : ""}`,
+      `Agent: ${snapshot?.agent.title ?? agentId}, status ${snapshot?.agent.status ?? "unknown"}${snapshot?.agent.lastError ? `, last error: ${clipMiddle(snapshot.agent.lastError, 1000)}` : ""}`,
       users.length
-        ? `What the person asked or did (the earliest message in the recent history, then the latest messages; [bracketed] lines are actions the person took in the coordinator):\n${[users[0]!, ...users.slice(1).slice(-3)].map((item) => `- ${clip(item.text, 2000)}`).join("\n")}`
+        ? `What the person asked or did (the earliest message in the recent history, then the latest messages; [bracketed] lines are actions the person took in the coordinator or answers they picked in the agent's question window):\n${users.map((item) => `- ${promptTurn(item, 2000).text}`).join("\n")}`
         : "No request text was found.",
-      lastAgent ? `The agent's last message:\n${clip(lastAgent.text, 4000)}` : "",
-      errors.length ? `Errors:\n${errors.map((item) => `- ${clip(item.text, 1000)}`).join("\n")}` : "",
+      lastAgent ? `The agent's last message:\n${clipMiddle(lastAgent.text, 4000)}` : "",
+      errors.length ? `Errors:\n${errors.map((item) => `- ${clipMiddle(item.text, 1000)}`).join("\n")}` : "",
       waiting.length ? `Decisions waiting for the person (JSON):\n${JSON.stringify(waiting.map(decisionForPrompt), null, 1)}` : "",
       earlier.length
         ? `Earlier decisions in this workspace:\n${earlier.map((item) => `- #${item.number} [${item.status}] ${clip(item.decision, 200)}`).join("\n")}`

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { CoordinatorError } from "../shared/errors";
-import { describeSentMessage, factMessage } from "../shared/messages";
+import { factMessage } from "../shared/messages";
 import { type CoordinatorState, type Judgment, judgmentInputSchema } from "../shared/model";
 import type { CoordinatorSettings, Language } from "../shared/settings";
 import { PLUGIN_MCP_PREFIX, parentOf } from "./agent-tools";
@@ -14,7 +14,7 @@ import type { Outbox } from "./outbox";
 import type { PaseoApi } from "./paseo-api";
 import { type StateStore, dataDirectory, nextId } from "./store";
 import { ROLE_LABEL } from "./summary";
-import { type Exchange, mergeRuns, recentExchanges } from "./timeline";
+import { type Exchange, mergeRuns, promptTurn, recentExchanges } from "./timeline";
 import type { WorkspaceStatusReader } from "./workspace-status";
 import type { WorkspaceDirectory } from "./workspaces";
 
@@ -38,8 +38,6 @@ export const COORDINATOR_TOOL_NAMES = [READ_SESSIONS_TOOL, RECORD_JUDGMENT_TOOL,
  * Claude 에서는 도구를 빼고, 그래도 오는 권한 요청은 index.server.ts 의 권한 hook 이 거절한다.
  */
 const COORDINATOR_BLOCKED_TOOLS = ["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Agent", "Task", "TodoWrite"];
-
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
 
 /** 코디네이터 세션인지. 만들 때 라벨과 metadata 에 표시한다. 권한·턴 hook 이 받는 에이전트에는 라벨이 없어서 metadata 로도 본다. */
 export function isCoordinatorAgent(source: { labels?: Readonly<Record<string, string>>; metadata?: Readonly<Record<string, unknown>> }): boolean {
@@ -236,8 +234,9 @@ export function waitingOnPerson(state: CoordinatorState, agent: Snapshot): boole
   );
 }
 
-export async function readTurns(paseo: PaseoApi, agentId: string): Promise<Exchange[]> {
-  return mergeRuns(await recentExchanges(paseo, agentId, 200));
+/** 판정에 쓰는 대화. 질문 창의 답을 끼워 넣으므로 상태를 받는다. 답이 기록되면 대화(와 evidenceId)가 바뀐다. */
+export async function readTurns(paseo: PaseoApi, agentId: string, state: Pick<CoordinatorState, "questionWindows">): Promise<Exchange[]> {
+  return mergeRuns(await recentExchanges(paseo, agentId, 200, state.questionWindows));
 }
 
 /** 코디네이터가 부른 것인지. 지정이 바뀐 뒤 이전 세션이 부르면 거절한다. */
@@ -257,8 +256,9 @@ async function requireManaged(paseo: PaseoApi, deps: CoordinatorDeps, coordinato
 async function requireIdleEvidence(paseo: PaseoApi, deps: CoordinatorDeps, found: Managed, evidence: string): Promise<void> {
   const fresh = (await paseo.agents.ref(found.agent.id).refresh())?.agent ?? found.agent;
   if (fresh.status !== "idle") throw new Error("This session is not idle. Read it again in the next digest.");
-  if (waitingOnPerson(await deps.store.read(), fresh)) throw new Error("This session already has a card for the user. Skip it.");
-  if (evidenceId(await readTurns(paseo, found.agent.id)) !== evidence) throw new Error("The conversation changed since you read it. Read it again.");
+  const state = await deps.store.read();
+  if (waitingOnPerson(state, fresh)) throw new Error("This session already has a card for the user. Skip it.");
+  if (evidenceId(await readTurns(paseo, found.agent.id, state)) !== evidence) throw new Error("The conversation changed since you read it. Read it again.");
 }
 
 export function coordinatorTools(deps: CoordinatorDeps) {
@@ -293,7 +293,7 @@ export function coordinatorTools(deps: CoordinatorDeps) {
       }
       const found = sessions.find((item) => item.agent.id === agentId);
       if (!found) throw new Error(`Session ${agentId} is not a managed session.`);
-      const turns = await readTurns(paseo, agentId);
+      const turns = await readTurns(paseo, agentId, state);
       const { projectIds } = await deps.readSettings();
       const status = (await deps.statuses.read(paseo, projectIds).catch(() => [])).find((item) => item.workspaceId === found.workspaceId) ?? null;
       return {
@@ -304,11 +304,7 @@ export function coordinatorTools(deps: CoordinatorDeps) {
           workspace: found.workspace,
           status: found.agent.status,
           evidenceId: evidenceId(turns),
-          turns: turns.slice(-TURNS).map((item) => ({
-            role: item.role,
-            at: item.at,
-            text: clip(item.role === "user" ? describeSentMessage(item.text) : item.text, TURN_CLIP),
-          })),
+          turns: turns.slice(-TURNS).map((item) => ({ ...promptTurn(item, TURN_CLIP), at: item.at })),
           workspaceState: status
             ? { branch: status.branch, changedFiles: status.changedFiles.slice(0, 40), pullRequest: status.pullRequest, overlaps: status.overlaps, error: status.error }
             : null,

@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { describeSentMessage } from "../shared/messages";
 import { type Judgment, judgmentInputSchema, todoInputSchema } from "../shared/model";
 import { type CoordinatorSettings, type Language, outputLanguage } from "../shared/settings";
 import { type CoordinatorDeps, type CoordinatorHome, evidenceId, managedSessions, readTurns, waitingOnPerson } from "./coordinator";
 import { saveTodo } from "./agent-tools";
 import type { PaseoApi } from "./paseo-api";
 import { ROLE_LABEL, SUMMARIZER_BLOCKED_TOOLS } from "./summary";
+import { type Exchange, mergeRuns, promptTurn, recentExchanges } from "./timeline";
 
 export const JUDGE = "judge";
 const TIMEOUT_MS = 3 * 60_000;
@@ -14,8 +14,6 @@ const TIMEOUT_MS = 3 * 60_000;
 const MAX_PARALLEL = 2;
 const TURNS = 12;
 const TURN_CLIP = 3000;
-
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
 
 /** 질문 찾기 에이전트인지. 요약 에이전트처럼 받은 글만 읽고 어떤 도구도 쓰지 않는다. */
 export function isJudge(source: { labels?: Readonly<Record<string, string>>; metadata?: Readonly<Record<string, unknown>> }): boolean {
@@ -145,9 +143,12 @@ export class AutoJudge {
     const state = await this.deps.store.read();
     const found = (await managedSessions(paseo, this.deps, state.coordinator.agentId)).find((item) => item.agent.id === agentId);
     if (!found) return;
-    const turns = await readTurns(paseo, agentId);
+    // 이 턴의 대화는 합치기 전에 자른다. 합친 덩어리의 시각은 첫 조각의 시각이라, 먼저 합치면 다음 턴 첫 메시지가 이 턴 마지막 메시지에
+    // 붙어 들어온다(턴 끝 hook 이 쌓인 메시지를 보내 다음 턴이 곧바로 시작된다).
+    const exchanges = await recentExchanges(paseo, agentId, 200, state.questionWindows);
+    const turns = mergeRuns(exchanges);
     const ended = Date.parse(endedAt);
-    const thisTurn = turns.filter((item) => !item.at || Number.isNaN(Date.parse(item.at)) || Date.parse(item.at) <= ended);
+    const thisTurn = mergeRuns(exchanges.filter((item) => !item.at || Number.isNaN(Date.parse(item.at)) || Date.parse(item.at) <= ended));
     if (!thisTurn.some((item) => item.role === "agent")) return;
     // 이미 카드가 있으면 그 카드로 답한다. 보고를 남긴 에이전트는 보고 카드가 있다.
     const judging =
@@ -176,7 +177,7 @@ export class AutoJudge {
       const fresh = (await paseo.agents.ref(agentId).refresh())?.agent;
       if (!fresh || fresh.status !== "idle" || waitingOnPerson(now, fresh)) return;
       if (now.reports.some((item) => item.agentId === agentId && !item.closed)) return;
-      if (evidenceId(await readTurns(paseo, agentId)) !== evidence) return;
+      if (evidenceId(await readTurns(paseo, agentId, now)) !== evidence) return;
       const { todos: _todos, ...fields } = result;
       const judgment: Judgment = { ...fields, agentId, workspaceId: found.workspaceId, projectId: found.projectId, evidenceId: evidence, at: new Date().toISOString() };
       await this.deps.store.update((current) => ({
@@ -193,14 +194,15 @@ export class AutoJudge {
     title: string,
     project: string,
     workspace: string,
-    turns: Awaited<ReturnType<typeof readTurns>>,
+    turns: readonly Exchange[],
     listed: readonly string[],
     language: Language | null,
   ): string {
     const target = language === "ko" ? "Korean" : language === "en" ? "English" : "the language the person writes to the agent in";
     const conversation = turns
       .slice(-TURNS)
-      .map((item) => `[${item.role}] ${clip(item.role === "user" ? describeSentMessage(item.text) : item.text, TURN_CLIP)}`)
+      .map((item) => promptTurn(item, TURN_CLIP))
+      .map((item) => `[${item.role}] ${item.text}`)
       .join("\n\n");
     return `${judging ? JUDGE_INSTRUCTIONS : TODOS_ONLY_INSTRUCTIONS}
 
@@ -211,7 +213,7 @@ Agent: ${title} (project ${project}, workspace ${workspace})
 Already on the person's list for this agent:
 ${listed.length ? listed.map((item) => `- ${item}`).join("\n") : "(nothing)"}
 
-Recent conversation (oldest first; the last [agent] line is the agent's last message; [user] lines in brackets are actions the person took in the coordinator):
+Recent conversation (oldest first; the last [agent] line is the agent's last message; [user] lines in brackets are actions the person took in the coordinator or answers they picked in the agent's question window; [other agent] lines are reports and messages from other agents or tools, never the person's words; long lines keep their start and end):
 ${conversation}`;
   }
 

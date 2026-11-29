@@ -109,6 +109,25 @@ export const askSchema = z.object({
 });
 export type Ask = z.output<typeof askSchema>;
 
+/**
+ * 에이전트가 띄운 질문 창(권한 요청 kind "question")과 그 결과. 질문 창의 답은 사람 메시지가 아니라 도구 결과로 남고, 그 모양은
+ * provider 마다 다르다(Claude 는 결과 글, Codex 는 plain_text 등). timeline 을 provider 별로 읽으면 provider 가 바뀔 때마다 놓치므로,
+ * Paseo 가 모든 provider 에 같은 모양으로 주는 권한 hook 에서 직접 남긴다. 판정·요약이 읽는 대화에 이 답을 끼워 넣는다.
+ * 빼면 "답해 주세요" 다음에 사람이 답한 사실이 대화에서 사라져, 이미 답한 질문이 다시 카드가 된다(pika-universe, impl-check 2e).
+ * outcome: answered(답함), declined(거절·건너뜀. message 는 거절하며 보낸 글로, 코디네이터의 '먼저 묻기'면 그 질문이다), null(아직 열림).
+ */
+export const questionWindowSchema = z.object({
+  id: z.string(),
+  agentId: z.string(),
+  questions: z.array(z.string()).default([]),
+  askedAt: z.string(),
+  outcome: z.enum(["answered", "declined"]).nullable().default(null),
+  /** answered 면 질문마다 "질문: 답" 한 줄, declined 면 거절하며 보낸 글. */
+  text: z.string().nullable().default(null),
+  resolvedAt: z.string().nullable().default(null),
+});
+export type QuestionWindow = z.output<typeof questionWindowSchema>;
+
 export const summaryResultSchema = z.object({
   /** 여기까지 오게 된 앞 상황: 요청, 지금까지 한 일, 관련된 앞선 결정. */
   before: z.string(),
@@ -268,6 +287,7 @@ export const stateSchema = z.object({
   decisions: z.array(decisionSchema).default([]),
   requests: z.array(requestSchema).default([]),
   asks: z.array(askSchema).default([]),
+  questionWindows: z.array(questionWindowSchema).default([]),
   summaries: z.array(summarySchema).default([]),
   /** agentId → 보낼 메시지. 에이전트가 일하는 중에 보내면 턴이 끊겨서, 쉴 때만 내보낸다. */
   outbox: z.record(z.string(), z.array(outboxMessageSchema)).default({}),
@@ -291,6 +311,7 @@ export const EMPTY_STATE: CoordinatorState = {
   decisions: [],
   requests: [],
   asks: [],
+  questionWindows: [],
   summaries: [],
   outbox: {},
   appLanguage: null,

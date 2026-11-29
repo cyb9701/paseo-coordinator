@@ -19,6 +19,7 @@ import {
   summarizeRpc,
   watchStateSubscription,
   workspaceStatusRpc,
+  type QuestionWindow,
 } from "./shared/model";
 import { type CoordinatorSettings, type Language, coordinatorSettings, outputLanguage } from "./shared/settings";
 import { AGENT_TOOL_NAMES, PLUGIN_MCP_PREFIX, agentInstructions, decisionTools, handOverDecisions, isPluginTool, parentOf } from "./server/agent-tools";
@@ -26,6 +27,7 @@ import { Actions, answerFromQuestion } from "./server/actions";
 import { COORDINATOR_TOOL_NAMES, CoordinatorHome, coordinatorCharter, coordinatorTools, isCoordinatorAgent, requestDigest, sendToCoordinator } from "./server/coordinator";
 import { AgentGoneError, Outbox } from "./server/outbox";
 import type { PaseoApi } from "./server/paseo-api";
+import { rememberQuestionWindow, resolveQuestionWindow } from "./server/question-windows";
 import { replayLostCalls } from "./server/replay";
 import { AutoJudge, isJudge } from "./server/judge";
 import { StateStore } from "./server/store";
@@ -37,9 +39,12 @@ import { WorkspaceDirectory, workspaceDirectoryPath } from "./server/workspaces"
 /** hook 이 유실돼도 쌓인 메시지가 나가도록 도는 간격. */
 const PERIODIC_MS = 60_000;
 
-/** 에이전트의 마지막 응답. 질문하기의 답으로 붙인다. */
-async function lastAgentText(paseo: PaseoApi, agentId: string): Promise<string | null> {
-  const exchanges = mergeRuns(await recentExchanges(paseo, agentId, 60).catch(() => []));
+/**
+ * 에이전트의 마지막 응답. 질문하기의 답으로 붙인다. 질문 창을 거절하며 물었으면 그 물음이 대화에 끼어야, 물음 앞뒤의 에이전트 말이
+ * 한 덩어리로 합쳐지지 않는다.
+ */
+async function lastAgentText(paseo: PaseoApi, agentId: string, windows: readonly QuestionWindow[]): Promise<string | null> {
+  const exchanges = mergeRuns(await recentExchanges(paseo, agentId, 60, windows).catch(() => []));
   return [...exchanges].reverse().find((item) => item.role === "agent")?.text ?? null;
 }
 
@@ -144,11 +149,13 @@ export default function contribute(server: PluginServerContext) {
   });
 
   server.addHook("agent.permission.before", async ({ agent, request }, { paseo }) => {
+    // 질문 창을 남겨 두면 닫힐 때 답을 대화에 끼울 수 있다. 플러그인이 띄운 일회용 에이전트는 사람에게 묻지 않으므로 뺀다.
+    if (request.kind === "question" && !agent.background) await rememberQuestionWindow(store, agent.id, request).catch(logFailure("remember question window"));
     if (request.kind === "question") {
       // 질문하기로 물었던 것이 있으면, 에이전트가 다시 질문 창을 띄우기 전에 쓴 응답이 그 답이다. 이 hook 은 host 의 모든 에이전트의
       // 질문 창에 돌므로, 물은 것이 없으면 대화를 읽지 않는다.
       if (await hasOpenAsk(agent.id)) {
-        await actions.recordAskAnswer(agent.id, await lastAgentText(paseo, agent.id)).catch(logFailure("record ask answer"));
+        await actions.recordAskAnswer(agent.id, await lastAgentText(paseo, agent.id, (await store.read()).questionWindows)).catch(logFailure("record ask answer"));
       }
       // 플러그인 재시작으로 잃은 결정이 있으면 질문 창이 뜨기 전에 되살린다. 그래야 결정 카드 안에 이 질문이 들어가고, 답하면 결정에 남는다.
       // 하위 에이전트는 부모가 처리하므로 건너뛴다.
@@ -179,10 +186,12 @@ export default function contribute(server: PluginServerContext) {
     if (request.kind === "tool" && AGENT_TOOL_NAMES.some((tool) => isPluginTool(request.name, tool))) await respond({ behavior: "allow" });
   });
 
-  // 에이전트의 질문 창(AskUserQuestion)에 사람이 답하면 그 에이전트의 멈춘 결정에 그 답을 남긴다. 질문 창의 답은 updatedInput.answers 로
+  // 에이전트의 질문 창에 사람이 답하면 그 에이전트의 멈춘 결정에 그 답을 남긴다. 질문 창의 답은 updatedInput.answers 로
   // 온다. 요청 종류를 기억해 두지 않고 답의 모양으로 가린다. 기억해 두면 플러그인이 다시 시작될 때 잃는다.
   // 건너뛰기(거절)면 결정은 그대로 답을 기다린다. 카드의 답 칸으로 다시 답할 수 있다.
-  server.addHook("agent.permission.after", async ({ agent, resolution }) => {
+  // 남겨 둔 질문 창이면 결과도 남긴다. 판정·요약이 읽는 대화에 이 답이 들어간다(QuestionWindow).
+  server.addHook("agent.permission.after", async ({ agent, requestId, resolution }) => {
+    await resolveQuestionWindow(store, agent.id, requestId, resolution).catch(logFailure("resolve question window"));
     if (resolution.behavior !== "allow") return;
     const answers = (resolution.updatedInput as { answers?: unknown } | undefined)?.answers;
     if (!answers || typeof answers !== "object") return;
@@ -202,7 +211,7 @@ export default function contribute(server: PluginServerContext) {
       )
       .catch(logFailure("drop stale judgment"));
     if (await hasOpenAsk(agent.id)) {
-      await actions.recordAskAnswer(agent.id, await lastAgentText(paseo, agent.id)).catch(logFailure("record ask answer"));
+      await actions.recordAskAnswer(agent.id, await lastAgentText(paseo, agent.id, (await store.read()).questionWindows)).catch(logFailure("record ask answer"));
     }
     await outbox.flushAfterTurn(paseo, agent.id).catch((error) => {
       if (!(error instanceof AgentGoneError)) logFailure("flush outbox")(error);
@@ -232,12 +241,15 @@ export default function contribute(server: PluginServerContext) {
       const reported = state.reports.some((item) => item.agentId === agent.id && !item.closed);
       const todo = state.todos.some((item) => item.agentId === agent.id && item.status === "open");
       const coordinator = state.coordinator.agentId === agent.id;
-      if (!waiting && !judged && !reported && !todo && !coordinator) return { state, result: undefined };
+      // 남겨 둔 질문 창은 그 에이전트의 대화에만 끼운다. 열린 채 남은 창은 정리에서 빠지므로 함께 지운다.
+      const windows = state.questionWindows.some((item) => item.agentId === agent.id);
+      if (!waiting && !judged && !reported && !todo && !coordinator && !windows) return { state, result: undefined };
       return {
         state: {
           ...state,
           decisions: state.decisions.map((item) => (item.agentId === agent.id && item.status === "waiting" ? { ...item, status: "dropped" as const } : item)),
           judgments: state.judgments.filter((item) => item.agentId !== agent.id),
+          questionWindows: state.questionWindows.filter((item) => item.agentId !== agent.id),
           reports: state.reports.map((item) => (item.agentId === agent.id && !item.closed ? { ...item, closed: true } : item)),
           // 했다고 알릴 곳이 없다. 할 일 자체는 남아 있을 수 있지만 맡긴 에이전트가 없으면 사람이 다시 판단한다.
           todos: state.todos.map((item) => (item.agentId === agent.id && item.status === "open" ? { ...item, status: "dismissed" as const } : item)),
@@ -344,7 +356,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(reportCloseRpc, (input) => actions.closeReport(input.id));
   server.handle(fileDiffRpc, (input, { paseo }) => statuses.diff(paseo, input.workspaceId, input.files));
   server.handle(agentRequestsRpc, async ({ agentId }, { paseo }) => {
-    const exchanges = mergeRuns(await recentExchanges(paseo, agentId, 400));
+    const exchanges = mergeRuns(await recentExchanges(paseo, agentId, 400, (await store.read()).questionWindows));
     return { messages: exchanges.filter((item) => item.role === "user").map((item) => ({ text: item.text, at: item.at })) };
   });
 
