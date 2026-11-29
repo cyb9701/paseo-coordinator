@@ -2,7 +2,7 @@ Coordinator watches the coding agents in the projects you choose and brings you 
 
 ## How it works
 
-Every agent in a watched project, including the ones you start, gets three tools and a short instruction:
+Every agent you start in a watched project gets three tools and a short instruction. Agents started by another agent (sub-agents) are left to the agent that started them: they get no tools, and their questions, decisions and errors do not become your cards.
 
 - `record_decision`: before acting on a choice that your messages and the repository do not settle, the agent records a one-line title, what it chose, why, the alternatives, its evidence (checked or assumed), whether the choice rests on an assumption, how hard it is to undo and the files it touches.
 - `add_followup`: work outside the request becomes a suggestion on your request list instead of being done now.

@@ -62,6 +62,21 @@ When you finish what the user asked, or cannot go further without them, call ${R
 
 Do not merge pull requests unless the user explicitly asks for it in this conversation.`;
 
+/**
+ * 다른 에이전트가 띄운 하위 에이전트는 기록하지 않는다. 하위 에이전트의 질문과 결정은 그 에이전트를 띄운 부모가 처리하고, 인박스에는 부모의
+ * 내용만 올린다(사용자 결정). 세션을 열 때 도구를 붙이지 않지만, 이미 열린 세션은 다시 열릴 때까지 도구가 남아 있어서 여기서도 거절한다.
+ */
+export const SUBAGENT_SKIP = "Not recorded: you were started by another agent. The agent that started you handles decisions and reports with the user. Continue with your task.";
+
+/**
+ * 다른 에이전트가 띄운 에이전트인지. 훅이 주는 에이전트에는 parentAgentId 가 있지만, SDK 가 읽어 주는 에이전트(refresh, list)에는 그 칸이
+ * 타입에 없고 Paseo 가 라벨 paseo.parent-agent-id 에 넣어 둔다(Paseo 0.17.4, 앱의 PARENT_AGENT_ID_LABEL).
+ */
+export const PARENT_AGENT_LABEL = "paseo.parent-agent-id";
+export function parentOf(agent: { parentAgentId?: string | null; labels?: Readonly<Record<string, string>> }): string | null {
+  return agent.parentAgentId || agent.labels?.[PARENT_AGENT_LABEL] || null;
+}
+
 export interface DecisionContext {
   /** 결정을 기록할 에이전트의 워크스페이스와 프로젝트. 도구를 붙일 때 이미 알고 있다. */
   locate(agent: AgentToolContext["agent"], paseo: PaseoApi): Promise<{ workspaceId: string; projectId: string | null; cwd: string } | null>;
@@ -108,6 +123,7 @@ export function decisionTools(store: StateStore, context: DecisionContext) {
       "Record a choice that the user's messages and the repository do not settle, before acting on it: a one-line title, what you chose, why, the alternatives, the evidence (verified or assumption), whether it rests on an assumption, how hard it is to undo and the files it touches. The result says whether to continue or stop and ask the user.",
     input: decisionInputSchema,
     execute: async (input, { agent, paseo }) => {
+      if (agent.parentAgentId) return { text: SUBAGENT_SKIP, isError: true };
       const where = await context.locate(agent, paseo);
       if (!where) return { text: "Not recorded: this agent is not in a workspace the coordinator watches. Continue.", isError: true };
       const decision = await recordDecision(store, agent.id, where, input);
@@ -125,6 +141,7 @@ export function decisionTools(store: StateStore, context: DecisionContext) {
       "Save work that is outside the current request, or that the user wants done later, as a suggestion on the user's request list instead of doing it now. Write it so someone without this conversation can start it.",
     input: z.object({ text: z.string().trim().min(1) }),
     execute: async ({ text }, { agent, paseo }) => {
+      if (agent.parentAgentId) return { text: SUBAGENT_SKIP, isError: true };
       await saveSuggestion(store, agent.id, await context.locate(agent, paseo), text);
       return { text: "Saved as a suggestion for the user. Do not do it now; continue with your task." };
     },
@@ -136,6 +153,7 @@ export function decisionTools(store: StateStore, context: DecisionContext) {
       "Report once when you finish the user's request or cannot go further without them: status done or blocked, a summary of what you did or what blocks you, and the evidence (verified or assumption). The coordinator checks the report against this conversation and shows it to the user.",
     input: reportInputSchema,
     execute: async (input, { agent, paseo }) => {
+      if (agent.parentAgentId) return { text: SUBAGENT_SKIP, isError: true };
       const where = await context.locate(agent, paseo);
       if (!where) return { text: "Not recorded: this agent is not in a workspace the coordinator watches.", isError: true };
       await saveReport(store, agent.id, where, input);

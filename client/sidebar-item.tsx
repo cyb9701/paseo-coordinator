@@ -3,8 +3,8 @@ import { useAgents } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { useMemo } from "react";
 import { Text, View } from "react-native";
-import { classifierFor, reactionCount } from "./attention";
-import { CoordinatorStateProvider, useCoordinatorState } from "./coordinator-state";
+import { classifierFor, forPerson, reactionCount } from "./attention";
+import { CoordinatorStateProvider, useCoordinatorState, useSubagentIds } from "./coordinator-state";
 import { useT } from "./i18n";
 import { usePendingDirectory } from "./pending-store";
 
@@ -26,7 +26,8 @@ function SidebarItemBody({ theme, host, currentScreen, openScreen }: PluginSideb
   const directory = usePendingDirectory();
   const classify = useMemo(() => classifierFor(directory), [directory]);
   const blocked = useAgents({ hosts: [host.id], where: (agent) => classify.needsMyDecision(agent) });
-  const count = reactionCount(state, blocked.map((ref) => ref.id), directory);
+  const subagents = useSubagentIds(host.id);
+  const count = reactionCount(forPerson(state, subagents), blocked.map((ref) => ref.id), directory);
   return (
     <SidebarRow
       icon="LayoutDashboard"

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { ANSWERED_IN_QUESTION_WINDOW, type DecisionInput, composeAnswer, openReports, readAnswer } from "../shared/model";
 import { Actions, answerFromQuestion } from "../server/actions";
-import { agentInstructions, recordDecision, relativeTo, saveReport, saveSuggestion, shouldStop } from "../server/agent-tools";
+import { agentInstructions, decisionTools, parentOf, recordDecision, relativeTo, saveReport, saveSuggestion, shouldStop } from "../server/agent-tools";
 import { outputLanguage } from "../shared/settings";
 import { readError } from "../shared/errors";
 import { MESSAGE_SEPARATOR, answerMessage, describeSentMessage, askMessage, readSentMessage, redoMessage, requestMessage, revertMessage } from "../shared/messages";
@@ -918,4 +918,26 @@ test("each digest starts a fresh coordinator session and is refused while the pr
   assert.equal(idle.sent[0]!.agentId, "new1");
   // 이전 세션이 일하는 중이면 끊지도 쌓지도 않고 거절한다.
   await assert.rejects(run("running"), (error) => readError(error).code === "coordinatorBusy");
+});
+
+test("sub-agents started by another agent do not record decisions, follow-ups or reports", async () => {
+  const store = await tempStore();
+  const tools = decisionTools(store, { locate: async () => where });
+  const ctx = { agent: { id: "sub", workspaceId: "w1", parentAgentId: "parent" }, paseo: {} as PaseoApi, signal: new AbortController().signal } as never;
+  for (const tool of tools) {
+    const input = tool.name === "record_decision" ? { ...base, kind: "ux" } : tool.name === "add_followup" ? { text: "later" } : { status: "done", summary: "s", evidence: [{ basis: "verified", text: "e" }] };
+    const result = await tool.execute(input, ctx);
+    assert.equal(result.isError, true, tool.name);
+    assert.match(result.text ?? "", /started by another agent/);
+  }
+  const state = await store.read();
+  assert.equal(state.decisions.length + state.requests.length + state.reports.length, 0);
+  assert.equal(parentOf({ labels: { "paseo.parent-agent-id": "p" } }), "p");
+  assert.equal(parentOf({ parentAgentId: null, labels: {} }), null);
+});
+
+test("the coordinator does not list sub-agents as managed sessions", async () => {
+  const { read, call } = await boardSetup([{ id: "a1", workspaceId: "w1" }]);
+  const listing = (await call(read, {})) as { agentId: string }[];
+  assert.deepEqual(listing.map((item) => item.agentId), ["a1"]);
 });

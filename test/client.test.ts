@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_STATE, type CoordinatorState, type Decision, type WorkRequest, type WorkspaceStatus } from "../shared/model";
 import { lastAssistantText, previewBucket } from "../client/agent-preview";
-import { attentionCards, classifierFor, factsOf, inboxGroups, reactionCount, sameFacts, toDirectory } from "../client/attention";
+import { attentionCards, classifierFor, factsOf, forPerson, inboxGroups, reactionCount, sameFacts, toDirectory } from "../client/attention";
 import { boardCells, indexDecisions, pullRequestState, rowColumn, signals, sortRows, unexplainedFiles } from "../client/board";
 import { asksForStopped, summaryForError, summaryForStopped } from "../client/card-summaries";
 import { toAgentRef, toWorkspaceRef } from "../client/refs";
@@ -77,9 +77,12 @@ test("agent facts only change when a pending request or the error changes", () =
   assert.equal(sameFacts(before, factsOf({ pendingPermissions: [permission("t2", "tool")], lastError: null })), false);
   assert.equal(sameFacts(undefined, factsOf({ pendingPermissions: [], lastError: null })), true);
   const classify = classifierFor(directoryOf({ a1: { pending: [permission("t1", "tool")] } }));
-  const agent = { id: "a1", status: "running", attentionReason: null, requiresAttention: false, background: false } as const;
+  const agent = { id: "a1", status: "running", attentionReason: null, requiresAttention: false, background: false, parentAgentId: null } as const;
   assert.equal(classify.state(agent), "permission");
+  assert.equal(classify.needsMyDecision(agent), true);
   assert.equal(classify.needsMyDecision({ ...agent, background: true }), false);
+  // 하위 에이전트의 권한 요청·질문·에러는 부모가 처리한다.
+  assert.equal(classify.needsMyDecision({ ...agent, parentAgentId: "parent" }), false);
 });
 
 test("inbox groups: stopped decisions by agent, decisions to review by workspace, oldest first", () => {
@@ -251,4 +254,17 @@ test("badge and inbox: coordinator questions count once per agent, reviews and r
   const groups = inboxGroups(state);
   assert.deepEqual(groups.checks.map((item) => item.agentId), ["a4"]);
   assert.deepEqual(groups.reports.map((item) => item.id), ["w1r"]);
+});
+
+test("sub-agent decisions, judgments and reports stay out of the inbox and the badge", () => {
+  const sub = decision({ agentId: "sub", status: "waiting" });
+  const own = decision({ agentId: "parent", status: "waiting" });
+  const report = { id: "r1", agentId: "sub", workspaceId: "w1", projectId: "p1", at: "t", status: "done" as const, summary: "s", evidence: [], files: [], review: null, closed: false, callId: null };
+  const state = stateWith({ decisions: [sub, own], reports: [report] });
+  const shown = forPerson(state, new Set(["sub"]));
+  assert.deepEqual(inboxGroups(shown).stopped.map(([agentId]) => agentId), ["parent"]);
+  assert.equal(inboxGroups(shown).reports.length, 0);
+  assert.equal(reactionCount(shown, [], directoryOf({})), 1);
+  // 하위 에이전트가 없으면 상태를 그대로 쓴다.
+  assert.equal(forPerson(state, new Set()), state);
 });

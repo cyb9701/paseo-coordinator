@@ -5,7 +5,7 @@ import { Text, View } from "react-native";
 import type { Decision, WorkspaceStatus } from "../shared/model";
 import { coordinatorSettings } from "../shared/settings";
 import { AgentCard } from "./agent-card";
-import { COLUMN_KEYS, type ColumnKey, columnColor, columnFor, isVisibleAgent, needsPerson } from "./agent-state";
+import { COLUMN_KEYS, type ColumnKey, columnColor, columnFor, isVisibleAgent } from "./agent-state";
 import { type DecisionIndex, type WorkspaceSignals, boardCells, indexDecisions, rowColumn, signals, sortRows } from "./board";
 import { statusOf, useCoordinatorState, useWorkspaceStatuses } from "./coordinator-state";
 import { useClassifier } from "./pending-store";
@@ -260,15 +260,11 @@ export function ProgressBoard({ ctx }: { ctx: ViewContext }) {
     for (const group of byWorkspace) for (const ref of group.items) map.set(ref.id, group.key);
     return map;
   }, [byWorkspace]);
-  // 하위 세션은 부모 카드 안에 접는다. 부모가 다른 워크스페이스에 있거나(다른 에이전트가 띄운 경우) 사람을 기다리면 따로 카드가 된다.
+  // 하위 세션은 부모 카드 안에 접는다. 하위 세션의 질문과 결정은 부모가 처리하므로 사람을 기다려도 따로 꺼내지 않는다(사용자 결정).
+  // 부모가 다른 워크스페이스에 있으면 그 워크스페이스 행에 따로 카드가 된다.
   const groups = useAgents({
     hosts: [ctx.hostId],
-    where: (a) =>
-      isVisibleAgent(a) &&
-      (a.parentAgentId === null ||
-        workspaceOf.get(a.parentAgentId) !== a.workspaceId ||
-        needsPerson(classify.state(a)) ||
-        (index.byAgent.get(a.id)?.waiting ?? 0) > 0),
+    where: (a) => isVisibleAgent(a) && (a.parentAgentId === null || workspaceOf.get(a.parentAgentId) !== a.workspaceId),
     orderBy: ["lastActivityAt", "desc"],
     groupBy: (a) => `${a.workspaceId}${SEPARATOR}${column(a)}`,
   });

@@ -25,7 +25,9 @@ You start an agent in a watched project and give it work
             → one line per decision to review: Looks right, Revert, or Redo differently
 ```
 
-Work outside the request goes to the request list as a suggestion through `add_followup` instead of being done now. When an agent finishes or gets blocked it reports once through `report_work`, with its evidence.
+Work outside the request goes to the request list as a suggestion through `add_followup` instead of being done now.
+
+Sub-agents (agents started by another agent) are not tracked. The agent that started them handles their questions and decisions; only that agent's own decisions and questions reach your inbox. When an agent finishes or gets blocked it reports once through `report_work`, with its evidence.
 
 ### Question finder
 

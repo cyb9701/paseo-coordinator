@@ -2,8 +2,8 @@ import type { PluginScreenProps, PluginSurfaceProps } from "@getpaseo/plugin/cli
 import { useAgents } from "@getpaseo/plugin/client";
 import { useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { reactionCount } from "./attention";
-import { CoordinatorStateProvider, useCoordinatorState } from "./coordinator-state";
+import { forPerson, reactionCount } from "./attention";
+import { CoordinatorStateProvider, useCoordinatorState, useSubagentIds } from "./coordinator-state";
 import { FontProvider, useFonts } from "./fonts";
 import { useT } from "./i18n";
 import { InboxView } from "./inbox";
@@ -42,7 +42,8 @@ function ScreenBody({ theme, layout, host, navigation }: PluginScreenProps) {
   const ctx: ViewContext = { theme, compact: layout.compact, hostId: host.id, now, navigation, t, fonts };
   const waiting = useAgents({ hosts: [host.id], where: (agent) => classify.needsMyDecision(agent) });
   const { state } = useCoordinatorState();
-  const blocked = reactionCount(state, waiting.map((ref) => ref.id), pending);
+  const subagents = useSubagentIds(host.id);
+  const blocked = reactionCount(forPerson(state, subagents), waiting.map((ref) => ref.id), pending);
   // 추가 요청 탭의 숫자는 사람이 볼 것(에이전트의 제안)만 센다. 대기 중인 요청은 알아서 나간다.
   const suggestions = (state?.requests ?? []).filter((item) => item.status === "suggested").length;
   const tabs: readonly { key: Tab; label: string }[] = [

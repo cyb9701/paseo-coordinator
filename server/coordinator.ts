@@ -9,7 +9,7 @@ import { CoordinatorError } from "../shared/errors";
 import { describeSentMessage, factMessage } from "../shared/messages";
 import { type CoordinatorState, type Judgment, judgmentInputSchema } from "../shared/model";
 import type { CoordinatorSettings, Language } from "../shared/settings";
-import { PLUGIN_MCP_PREFIX } from "./agent-tools";
+import { PLUGIN_MCP_PREFIX, parentOf } from "./agent-tools";
 import type { Outbox } from "./outbox";
 import type { PaseoApi } from "./paseo-api";
 import { type StateStore, dataDirectory, nextId } from "./store";
@@ -217,6 +217,8 @@ export async function managedSessions(paseo: PaseoApi, deps: CoordinatorDeps, co
       const entry = agent.workspaceId ? workspaces.get(agent.workspaceId) : undefined;
       if (!entry || agent.archivedAt || agent.status === "closed" || agent.id === coordinatorId) continue;
       if (("background" in agent && agent.background) || agent.labels?.[ROLE_LABEL]) continue;
+      // 다른 에이전트가 띄운 하위 에이전트는 부모가 처리한다. 인박스에는 부모의 내용만 올린다.
+      if (parentOf(agent)) continue;
       out.push({ agent: agent as Snapshot, workspaceId: entry.id, projectId: entry.projectId, project: entry.projectDisplayName, workspace: entry.title ?? entry.name });
     }
     if (!listed.pageInfo?.hasMore || !listed.pageInfo.nextCursor) break;

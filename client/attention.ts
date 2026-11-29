@@ -53,15 +53,25 @@ export function toDirectory(facts: ReadonlyMap<string, AgentFacts>): PendingDire
 
 type StateFields = Pick<PluginAgentSnapshot, "id" | "status" | "attentionReason" | "requiresAttention">;
 
+/**
+ * 인박스에 올릴 것만 남긴 상태. 다른 에이전트가 띄운 하위 에이전트의 결정·판정·보고는 그 에이전트를 띄운 부모가 처리하므로 사람의 카드로
+ * 올리지 않는다(사용자 결정). 서버는 하위 에이전트에 도구를 붙이지 않지만, 이전에 기록된 것이 남아 있을 수 있어 화면에서도 거른다.
+ */
+export function forPerson(state: CoordinatorState | null, subagents: ReadonlySet<string>): CoordinatorState | null {
+  if (!state || subagents.size === 0) return state;
+  const mine = (item: { agentId: string }) => !subagents.has(item.agentId);
+  return { ...state, decisions: state.decisions.filter(mine), judgments: state.judgments.filter(mine), reports: state.reports.filter(mine) };
+}
+
 export interface Classifier {
   state(agent: StateFields): AgentStateKey;
-  /** 권한 요청이나 에러로 멈춰 사람을 기다린다. */
-  needsMyDecision(agent: Pick<PluginAgentSnapshot, "background"> & StateFields): boolean;
+  /** 권한 요청이나 에러로 멈춰 사람을 기다린다. 하위 에이전트의 권한 요청·질문·에러는 부모가 처리하므로 뺀다. */
+  needsMyDecision(agent: Pick<PluginAgentSnapshot, "background" | "parentAgentId"> & StateFields): boolean;
 }
 
 export function classifierFor(directory: PendingDirectory): Classifier {
   const state = (agent: StateFields) => agentState(agent, directory.pending.has(agent.id));
-  return { state, needsMyDecision: (agent) => isVisibleAgent(agent) && needsPerson(state(agent)) };
+  return { state, needsMyDecision: (agent) => isVisibleAgent(agent) && !agent.parentAgentId && needsPerson(state(agent)) };
 }
 
 /**

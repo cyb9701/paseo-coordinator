@@ -19,7 +19,7 @@ import {
   workspaceStatusRpc,
 } from "./shared/model";
 import { type CoordinatorSettings, type Language, coordinatorSettings, outputLanguage } from "./shared/settings";
-import { AGENT_TOOL_NAMES, PLUGIN_MCP_PREFIX, agentInstructions, decisionTools, isPluginTool } from "./server/agent-tools";
+import { AGENT_TOOL_NAMES, PLUGIN_MCP_PREFIX, agentInstructions, decisionTools, isPluginTool, parentOf } from "./server/agent-tools";
 import { Actions, answerFromQuestion } from "./server/actions";
 import { COORDINATOR_TOOL_NAMES, CoordinatorHome, coordinatorCharter, coordinatorTools, isCoordinatorAgent, requestDigest, sendToCoordinator } from "./server/coordinator";
 import { AgentGoneError, Outbox } from "./server/outbox";
@@ -111,6 +111,10 @@ export default function contribute(server: PluginServerContext) {
       return null;
     });
     if (!found) return request;
+    // 다른 에이전트가 띄운 하위 에이전트에는 도구와 지침을 붙이지 않는다. 하위 에이전트의 질문과 결정은 부모가 처리하고 인박스에는 부모의
+    // 내용만 올린다. 세션 열기 요청에는 부모가 없어서 에이전트를 읽어 본다.
+    const opened = await paseo.agents.ref(request.agentId).refresh().catch(() => null);
+    if (parentOf(request) || (opened && parentOf(opened.agent))) return request;
     return {
       ...request,
       tools: [...request.tools, ...tools],
@@ -145,7 +149,8 @@ export default function contribute(server: PluginServerContext) {
         await actions.recordAskAnswer(agent.id, await lastAgentText(paseo, agent.id)).catch(logFailure("record ask answer"));
       }
       // 플러그인 재시작으로 잃은 결정이 있으면 질문 창이 뜨기 전에 되살린다. 그래야 결정 카드 안에 이 질문이 들어가고, 답하면 결정에 남는다.
-      const found = await watchedWorkspace(paseo, agent.workspaceId).catch(() => null);
+      // 하위 에이전트는 부모가 처리하므로 건너뛴다.
+      const found = agent.parentAgentId ? null : await watchedWorkspace(paseo, agent.workspaceId).catch(() => null);
       if (found) {
         const where = { workspaceId: found.entry.id, projectId: found.entry.projectId, cwd: workspaceDirectoryPath(found.entry) };
         await replayLostCalls(paseo, store, agent.id, where).catch(logFailure("replay lost tool calls"));
@@ -196,6 +201,8 @@ export default function contribute(server: PluginServerContext) {
     await outbox.flushAfterTurn(paseo, agent.id).catch((error) => {
       if (!(error instanceof AgentGoneError)) logFailure("flush outbox")(error);
     });
+    // 하위 에이전트는 기록·요약·질문 찾기 대상이 아니다. 그 에이전트를 띄운 부모가 처리한다.
+    if (agent.parentAgentId) return;
     const found = await watchedWorkspace(paseo, agent.workspaceId).catch(() => null);
     if (!found) return;
     const where = { workspaceId: found.entry.id, projectId: found.entry.projectId, cwd: workspaceDirectoryPath(found.entry) };

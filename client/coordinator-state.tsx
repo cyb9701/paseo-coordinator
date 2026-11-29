@@ -1,4 +1,4 @@
-import { useRpc, useSubscription } from "@getpaseo/plugin/client";
+import { useAgents, useRpc, useSubscription } from "@getpaseo/plugin/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { type CoordinatorState, type WorkspaceStatus, watchStateSubscription, workspaceStatusRpc } from "../shared/model";
@@ -46,6 +46,13 @@ function Subscriber({ onState, onStatus }: { onState(state: CoordinatorState): v
 
 export function useCoordinatorState(): StateContextValue {
   return useContext(StateContext);
+}
+
+/** 다른 에이전트가 띄운 하위 에이전트 id. 인박스와 배지에서 하위 에이전트의 카드를 뺄 때 쓴다(attention.ts 의 forPerson). */
+export function useSubagentIds(hostId: string): ReadonlySet<string> {
+  const refs = useAgents({ hosts: [hostId], where: (agent) => agent.parentAgentId !== null });
+  const key = refs.map((ref) => ref.id).join(",");
+  return useMemo(() => new Set(key ? key.split(",") : []), [key]);
 }
 
 /**

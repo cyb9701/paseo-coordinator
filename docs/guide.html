@@ -128,6 +128,7 @@
         <div class="col-title">일하는 쪽</div>
         <div class="box worker"><b>워커 에이전트</b><small>지켜보는 프로젝트에서 사람이 띄운 에이전트. 도구 3개를 받음</small></div>
         <div class="box worker"><b>그 밖의 에이전트</b><small>다른 프로젝트. 권한·질문·에러만 수집</small></div>
+        <div class="box code"><b>하위 에이전트 (제외)</b><small>다른 에이전트가 띄운 것. 부모가 처리하고 카드에 안 올림</small></div>
       </div>
       <div class="arrow"><span>→</span></div>
       <div class="col">
@@ -153,7 +154,7 @@
       <div class="agent">
         <h4><span class="dot" style="background:var(--blue)"></span>워커 에이전트</h4>
         <dl>
-          <dt>누구</dt><dd>사람이 띄운 에이전트 (지켜보는 프로젝트)</dd>
+          <dt>누구</dt><dd>사람이 띄운 에이전트 (지켜보는 프로젝트). 다른 에이전트가 띄운 하위 에이전트는 제외</dd>
           <dt>도구</dt><dd><code>record_decision</code> <code>add_followup</code> <code>report_work</code></dd>
           <dt>하는 일</dt><dd>정해지지 않은 선택 기록, 범위 밖 일 제안, 마치거나 막히면 보고</dd>
         </dl>
@@ -213,7 +214,7 @@
       </tbody>
     </table>
     </div>
-    <p class="muted" style="margin-top:8px">우선순위: 기계 신호 카드가 있는 세션은 판정하지 않습니다. 판정은 기계 신호가 놓친 틈만 메웁니다.</p>
+    <p class="muted" style="margin-top:8px">우선순위: 기계 신호 카드가 있는 세션은 판정하지 않습니다. 판정은 기계 신호가 놓친 틈만 메웁니다. 하위 에이전트(다른 에이전트가 띄운 것)의 권한·질문·에러·결정은 어떤 카드로도 올리지 않습니다. 그 부모가 처리합니다.</p>
   </section>
 
   <section id="flows">
