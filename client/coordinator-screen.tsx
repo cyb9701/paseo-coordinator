@@ -2,7 +2,7 @@ import type { PluginScreenProps, PluginSurfaceProps } from "@getpaseo/plugin/cli
 import { useAgents } from "@getpaseo/plugin/client";
 import { useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { forPerson, reactionCount } from "./attention";
+import { forPerson, inboxCount, suggestionCount } from "./attention";
 import { CoordinatorStateProvider, useCoordinatorState, useSubagentIds } from "./coordinator-state";
 import { FontProvider, useFonts } from "./fonts";
 import { useT } from "./i18n";
@@ -43,11 +43,10 @@ function ScreenBody({ theme, layout, host, navigation }: PluginScreenProps) {
   const waiting = useAgents({ hosts: [host.id], where: (agent) => classify.needsMyDecision(agent) });
   const { state } = useCoordinatorState();
   const subagents = useSubagentIds(host.id);
-  const blocked = reactionCount(forPerson(state, subagents), waiting.map((ref) => ref.id), pending);
-  // 추가 요청 탭의 숫자는 사람이 볼 것(에이전트의 제안)만 센다. 대기 중인 요청은 알아서 나간다.
-  const suggestions = (state?.requests ?? []).filter((item) => item.status === "suggested").length;
+  const inbox = inboxCount(forPerson(state, subagents), waiting.map((ref) => ref.id), pending);
+  const suggestions = suggestionCount(state);
   const tabs: readonly { key: Tab; label: string }[] = [
-    { key: "inbox", label: blocked > 0 ? t("tabs.inboxCount", { count: blocked }) : t("tabs.inbox") },
+    { key: "inbox", label: inbox > 0 ? t("tabs.inboxCount", { count: inbox }) : t("tabs.inbox") },
     { key: "progress", label: t("tabs.progress") },
     { key: "requests", label: suggestions > 0 ? t("tabs.requestsCount", { count: suggestions }) : t("tabs.requests") },
   ];

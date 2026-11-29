@@ -3,7 +3,7 @@ import { useAgents } from "@getpaseo/plugin/client";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import type { Decision } from "../shared/model";
-import { forPerson, inboxGroups, oldestFirstBy, questionJudgments, reactionCount } from "./attention";
+import { forPerson, inboxGroups, oldestFirstBy, questionJudgments, reactionCount, reviewCount } from "./attention";
 import { reviewBadges } from "./card-badges";
 import { CoordinatorBar, QuestionJudgmentCard, ReportCard, ReviewJudgmentCard } from "./coordinator-view";
 import { TodoCard } from "./todo-card";
@@ -67,7 +67,7 @@ export function InboxView({ ctx }: { ctx: ViewContext }) {
   const reactingIds = reacting.map((ref) => ref.id);
   const reactCount = reactionCount(state, reactingIds, directory);
   const questions = state ? questionJudgments(state, new Set(reactingIds)) : [];
-  const reviewCount = review.reduce((total, [, items]) => total + items.length, 0) + checks.length + reports.length + todos.length;
+  const toReviewCount = reviewCount(state);
   const blocked = oldestFirstBy<Entry>(
     [
       ...stopped.map(([agentId, decisions]) => ({
@@ -114,8 +114,8 @@ export function InboxView({ ctx }: { ctx: ViewContext }) {
         {blocked.map((entry) => entry.node)}
       </View>
       <View style={{ gap: SPACE.lg }}>
-        <SectionHeader title={ctx.t("inbox.review")} count={reviewCount} hint={ctx.t("inbox.reviewHint")} color={ctx.theme.colors.statusWarning} ctx={ctx} />
-        {reviewCount === 0 ? <Muted text={ctx.t("inbox.nothingToReview")} ctx={ctx} /> : null}
+        <SectionHeader title={ctx.t("inbox.review")} count={toReviewCount} hint={ctx.t("inbox.reviewHint")} color={ctx.theme.colors.statusWarning} ctx={ctx} />
+        {toReviewCount === 0 ? <Muted text={ctx.t("inbox.nothingToReview")} ctx={ctx} /> : null}
         {toReview.map((entry) => entry.node)}
       </View>
     </View>

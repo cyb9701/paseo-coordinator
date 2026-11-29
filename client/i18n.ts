@@ -11,7 +11,7 @@ const en = {
     requestsCount: "Requests {{count}}",
     settings: "⚙ Settings",
   },
-  sidebar: { badge: "{{count}} waiting on you" },
+  sidebar: { badge: "{{count}} for you to look at" },
   states: {
     permission: "Needs decision",
     error: "Error",
@@ -416,7 +416,7 @@ const ko: typeof en = {
     requestsCount: "추가 요청 {{count}}",
     settings: "⚙ 설정",
   },
-  sidebar: { badge: "나를 기다리는 것 {{count}}개" },
+  sidebar: { badge: "내가 볼 것 {{count}}개" },
   states: {
     permission: "결정 필요",
     error: "에러",

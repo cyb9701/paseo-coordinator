@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_STATE, type CoordinatorState, type Decision, type WorkRequest, type WorkspaceStatus } from "../shared/model";
 import { lastAssistantText, previewBucket } from "../client/agent-preview";
-import { attentionCards, classifierFor, factsOf, forPerson, inboxGroups, oldestFirstBy, reactionCount, sameFacts, toDirectory } from "../client/attention";
+import { attentionCards, classifierFor, factsOf, forPerson, inboxCount, inboxGroups, oldestFirstBy, reactionCount, reviewCount, sameFacts, sidebarCount, suggestionCount, toDirectory } from "../client/attention";
 import { decisionBadges, reportBadges, reviewBadges, summaryBadges } from "../client/card-badges";
 import { boardCells, indexDecisions, pullRequestState, rowColumn, signals, sortRows, unexplainedFiles } from "../client/board";
 import { asksForStopped, errorHeadline, handedOver, summaryForError, summaryForStopped } from "../client/card-summaries";
@@ -285,7 +285,7 @@ test("sub-agent decisions, judgments, reports and tasks stay out of the inbox an
   assert.deepEqual(inboxGroups(shown).stopped.map(([agentId]) => agentId), ["parent"]);
   assert.equal(inboxGroups(shown).reports.length, 0);
   assert.equal(reactionCount(shown, [], directoryOf({})), 1);
-  // 사람이 할 일도 하위 에이전트 것은 올리지 않는다. 부모 것은 확인 필요에 오르지만 배지에 세지 않는다.
+  // 사람이 할 일도 하위 에이전트 것은 올리지 않는다. 부모 것은 확인 필요에 오르고, 내 결정 필요에는 세지 않는다.
   const todo = (id: string, agentId: string, status: "open" | "done") => ({
     id, agentId, workspaceId: "w1", projectId: "p1", at: "t", title: id, detail: "d", command: null, source: "agent" as const, status, note: null, closedAt: null, callId: null, messageKey: null,
   });
@@ -362,4 +362,22 @@ test("risk badges: assumption, hard or impossible to undo, summary cautions, blo
   const report = { id: "r1", agentId: "a1", workspaceId: "w1", projectId: "p1", at: "now", status: "done" as const, title: null, summary: "s", evidence: [{ basis: "verified" as const, text: "t" }], files: [], review: null, closed: false, callId: null };
   assert.deepEqual(reportBadges(report), []);
   assert.deepEqual(reportBadges({ ...report, status: "blocked", review: { verdict: "needsPerson", note: null, at: "now" } }).map((item) => item.key), ["blocked", "unverified"]);
+});
+
+test("counts: the inbox tab adds what to review to what waits on me, and the sidebar adds the agents' suggestions too", () => {
+  const todo = { id: "t1", agentId: "a1", workspaceId: "w1", projectId: "p1", at: "t", title: "secret 등록", detail: "d", command: null, source: "agent" as const, status: "open" as const, note: null, closedAt: null, callId: null, messageKey: null };
+  const state = stateWith({
+    // 내 결정 필요: 멈춘 결정 한 장. 확인 필요: 한 워크스페이스의 기록하고 진행한 결정 두 개와 사람이 할 일 하나.
+    decisions: [decision({ agentId: "a1", status: "waiting" }), decision({ agentId: "a2", status: "unreviewed" }), decision({ agentId: "a2", status: "unreviewed" })],
+    todos: [todo, { ...todo, id: "t2", status: "done" as const }],
+    requests: [request({ workspaceId: "w1", status: "suggested" }), request({ workspaceId: "w1", status: "queued" }), request({ workspaceId: "w2", status: "suggested" })],
+  });
+  // 권한 요청으로 멈춘 에이전트 한 명.
+  const directory = directoryOf({ a3: { lastError: "boom" } });
+  assert.equal(reactionCount(state, ["a3"], directory), 2);
+  assert.equal(reviewCount(state), 3);
+  assert.equal(inboxCount(state, ["a3"], directory), 5);
+  assert.equal(suggestionCount(state), 2);
+  assert.equal(sidebarCount(state, ["a3"], directory), 7);
+  assert.equal(sidebarCount(null, [], directoryOf({})), 0);
 });

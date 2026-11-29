@@ -3,14 +3,14 @@ import { useAgents } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { useMemo } from "react";
 import { Text, View } from "react-native";
-import { classifierFor, forPerson, reactionCount } from "./attention";
+import { classifierFor, forPerson, sidebarCount } from "./attention";
 import { CoordinatorStateProvider, useCoordinatorState, useSubagentIds } from "./coordinator-state";
 import { useT } from "./i18n";
 import { usePendingDirectory } from "./pending-store";
 
 export const SCREEN_ID = "main";
 
-// 사이드바는 화면과 다른 트리에 그려져서 구독을 따로 갖는다. 숫자는 사람을 기다리는 카드만 센다.
+// 사이드바는 화면과 다른 트리에 그려져서 구독을 따로 갖는다. 숫자는 인박스 탭과 추가 요청 탭의 숫자를 합친 것이다.
 
 export function CoordinatorSidebarItem(props: PluginSidebarItemProps) {
   return (
@@ -27,7 +27,7 @@ function SidebarItemBody({ theme, host, currentScreen, openScreen }: PluginSideb
   const classify = useMemo(() => classifierFor(directory), [directory]);
   const blocked = useAgents({ hosts: [host.id], where: (agent) => classify.needsMyDecision(agent) });
   const subagents = useSubagentIds(host.id);
-  const count = reactionCount(forPerson(state, subagents), blocked.map((ref) => ref.id), directory);
+  const count = sidebarCount(forPerson(state, subagents), blocked.map((ref) => ref.id), directory);
   return (
     <SidebarRow
       icon="LayoutDashboard"
