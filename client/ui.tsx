@@ -46,7 +46,7 @@ export function cardPadding(compact: boolean): number {
 }
 
 /**
- * 색에 투명도를 준다. 배지와 종류 아이콘의 옅은 배경에 쓴다. Paseo theme 색은 hex 로 오지만 형식이 보장되지 않아,
+ * 색에 투명도를 준다. 배지와 종류 라벨의 옅은 배경에 쓴다. Paseo theme 색은 hex 로 오지만 형식이 보장되지 않아,
  * 읽지 못하는 형식이면 fallback 을 쓴다.
  */
 export function withAlpha(color: string, alpha: number, fallback: string): string {
@@ -270,7 +270,7 @@ export function ChoiceBox({
   );
 }
 
-/** 프로젝트 표시. 위치 정보라서 경로처럼 조용하게 보인다: 폴더 아이콘 + 이름, 테두리와 배경 없음. 종류 칩과 모양이 겹치지 않게 한다. */
+/** 프로젝트 표시. 위치 정보라서 경로처럼 조용하게 보인다: 폴더 아이콘 + 이름, 테두리와 배경 없음. 종류 라벨과 모양이 겹치지 않게 한다. */
 export function ProjectTag({ label, theme }: { label: string; theme: PluginTheme }) {
   const fonts = useFonts();
   return (
@@ -484,7 +484,7 @@ export function ErrorLine({ error, ctx }: { error: unknown; ctx: ViewContext }) 
   );
 }
 
-/** 카드 틀. 왼쪽 띠 색으로 상태를 가른다. 인박스 카드는 종류 아이콘이 색을 맡으므로 InboxCard(project-chip.tsx)를 쓴다. */
+/** 카드 틀. 왼쪽 띠 색으로 상태를 가른다. 인박스 카드는 종류 라벨이 색을 맡으므로 InboxCard(project-chip.tsx)를 쓴다. */
 export function Card({ color, ctx, children }: { color: string; ctx: ViewContext; children: ReactNode }) {
   return (
     <View

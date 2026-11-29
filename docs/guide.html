@@ -207,7 +207,7 @@
         <tr><td><b>에러</b></td><td><span class="pill p-gray">코드</span></td><td>턴 실패. 모든 프로젝트</td><td><span class="pill p-red">내 결정 필요</span></td><td>에이전트마다 1</td></tr>
         <tr><td><b>멈춘 결정</b></td><td><span class="pill p-gray">코드</span> + <span class="pill p-yellow">요약</span></td><td><code>record_decision</code> 이 멈춤 규칙에 걸림 (아래 5). 턴이 끝나거나 질문 창이 뜰 때까지 <code>기록하는 중</code>으로 접힘</td><td><span class="pill p-red">내 결정 필요</span></td><td>에이전트마다 1</td></tr>
         <tr><td><b>판정: question</b></td><td><span class="pill p-purple">질문 찾기</span> / <span class="pill p-green">코디네이터</span></td><td>에이전트가 말로 사람에게 묻고 턴을 끝냄 (위 카드가 없을 때)</td><td><span class="pill p-red">내 결정 필요</span></td><td>에이전트마다 1</td></tr>
-        <tr><td><b>작업 보고</b></td><td><span class="pill p-gray">코드</span> → <span class="pill p-green">코디네이터</span> 검토</td><td><code>report_work</code> 를 남김. 코디네이터가 verified 로 확인하면 닫힘</td><td><span class="pill p-yellow">확인 필요</span></td><td>안 셈</td></tr>
+        <tr><td><b>작업 보고</b></td><td><span class="pill p-gray">코드</span> → <span class="pill p-green">코디네이터</span> 검토</td><td><code>report_work</code> 를 남김(한 줄 제목 + 보고 내용). 코디네이터가 verified 로 확인하면 닫힘</td><td><span class="pill p-yellow">확인 필요</span></td><td>안 셈</td></tr>
         <tr><td><b>내가 할 일</b></td><td><span class="pill p-gray">코드</span> / <span class="pill p-purple">질문 찾기</span></td><td><code>request_action</code> 을 남김, 또는 질문 찾기가 턴 끝 메시지에서 뽑음 (같은 제목은 한 번). <code>했음</code> → 닫고 에이전트에게 알림 · <code>내리기</code> → 알리지 않고 닫음</td><td><span class="pill p-yellow">확인 필요</span></td><td>안 셈</td></tr>
         <tr><td><b>판정: review</b></td><td><span class="pill p-purple">질문 찾기</span> / <span class="pill p-green">코디네이터</span></td><td>에이전트가 끝났다고 하거나 확인할 결과를 냄</td><td><span class="pill p-yellow">확인 필요</span></td><td>안 셈</td></tr>
         <tr><td><b>진행한 결정</b></td><td><span class="pill p-gray">코드</span></td><td><code>record_decision</code> 이 멈춤 규칙에 안 걸림</td><td><span class="pill p-yellow">확인 필요</span></td><td>안 셈</td></tr>
@@ -216,7 +216,7 @@
     </table>
     </div>
     <p class="muted" style="margin-top:8px">우선순위: 기계 신호 카드가 있는 세션은 판정하지 않습니다. 판정은 기계 신호가 놓친 틈만 메웁니다. 하위 에이전트(다른 에이전트가 띄운 것)의 권한·질문·에러·결정은 어떤 카드로도 올리지 않습니다. 그 부모가 처리합니다.</p>
-    <p class="muted">카드 모양: 맨 윗줄은 프로젝트 › 워크스페이스 · 에이전트와 기다린 시간이고, 그 아래 굵게 정할 것(할 일, 질문, 허용할 명령, 에러 제목), 그 밑에 위험 배지(가정, 되돌리기 어려움, 주의, 삭제 명령, 막힘, 확인 못함)가 붙습니다. 종류는 아이콘으로 가릅니다(◆ 결정 · ⌘ 권한 · ? 질문 · ! 에러 · ✓ 보고 · ◇ 확인 · ☐ 내가 할 일). 각 구역 안에서는 종류와 관계없이 오래 기다린 카드가 위에 옵니다.</p>
+    <p class="muted">카드 모양: 맨 윗줄은 프로젝트 › 워크스페이스와 기다린 시간이고, 그 아래 종류 라벨, 굵게 정할 것(할 일, 질문, 허용할 명령, 에러 제목), 그 밑에 위험 배지(가정, 되돌리기 어려움, 주의, 삭제 명령, 막힘, 확인 못함)가 붙습니다. 종류는 라벨 글자와 색으로 가릅니다(결정 · 요청 · 질문 · 에러 · 보고 · 확인 · 내가 할 일). 각 구역 안에서는 종류와 관계없이 오래 기다린 카드가 위에 옵니다.</p>
   </section>
 
   <section id="flows">
@@ -369,7 +369,7 @@
       <dt>다이제스트</dt><dd>사람이 누르는 한 번의 점검. 보고 검토 + 놓친 세션 판정 + 사실 대답</dd>
       <dt>주기 (cycleId)</dt><dd>다이제스트마다 새로 만드는 id. 사실 대답은 이 안에서만</dd>
       <dt>대화 지문</dt><dd>읽은 대화로 만든 짧은 해시. 판정할 때 대화가 바뀌었으면 거절하는 데 씀</dd>
-      <dt>작업 보고</dt><dd>워커가 <code>report_work</code> 로 남기는 완료·막힘 보고</dd>
+      <dt>작업 보고</dt><dd>워커가 <code>report_work</code> 로 남기는 완료·막힘 보고. 카드 제목은 한 줄 <code>title</code>, 본문은 <code>summary</code></dd>
       <dt>내가 할 일</dt><dd>워커가 사람에게 맡긴 일(명령 실행, secret 등록, 업체에 계정 요청). 워커는 기다리지 않고 진행</dd>
       <dt>outbox</dt><dd>에이전트에게 보낼 메시지 대기열. 쉴 때만 내보냄</dd>
     </dl>

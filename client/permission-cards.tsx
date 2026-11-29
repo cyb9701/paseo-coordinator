@@ -41,9 +41,9 @@ export interface CardAgent {
   since: string;
 }
 
-/** 한 에이전트의 카드 머리. 위치와 에이전트 이름, 기다린 시간은 머리가 그리고, 카드는 종류와 정할 것만 고른다. */
+/** 한 에이전트의 카드 머리. 위치와 기다린 시간은 머리가 그리고, 카드는 종류와 정할 것만 고른다. */
 export function agentHead(kind: CardKind, title: string, agent: CardAgent, extra?: { badges?: readonly BadgeSpec[]; extra?: string | null; color?: string }): CardTopProps {
-  return { kind, title, workspaceId: agent.workspaceId, hostId: agent.hostId, agentName: agent.title, since: agent.since, ...extra };
+  return { kind, title, workspaceId: agent.workspaceId, hostId: agent.hostId, since: agent.since, ...extra };
 }
 
 /** 에이전트 열기. 카드에서 끝낼 수 없을 때 가는 길이라 보조 동작이다. */
