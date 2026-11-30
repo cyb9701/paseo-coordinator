@@ -221,15 +221,24 @@ export class Actions {
     return {};
   }
 
-  /** 답을 기다리는 질문에 에이전트의 응답을 붙인다. 에이전트가 턴을 끝내거나 다시 질문 창을 띄울 때 부른다. */
+  /**
+   * 답을 기다리는 질문에 에이전트의 응답을 붙인다. 에이전트가 턴을 끝내거나 다시 질문 창을 띄울 때 부른다.
+   * 질문 창이 떠 있을 때 물으면 질문 창을 거절하는 것으로 전해져 대화에 사람 메시지가 남지 않는다. 그래서 같은 턴에서 두 번 물으면
+   * 앞 답과 새 답이 이어진 에이전트 메시지로 합쳐져 읽힌다(mergeRuns). 앞 물음의 답으로 시작하면 그 부분을 떼고 새로 쓴 것만 붙인다.
+   * 떼고 남은 것이 없으면 아직 새 답을 쓰지 않은 것이다.
+   */
   async recordAskAnswer(agentId: string, answer: string | null): Promise<void> {
     if (!answer?.trim()) return;
     const at = new Date().toISOString();
     await this.store.update((state) => {
       const open = state.asks.filter((item) => item.agentId === agentId && !item.answer);
       if (!open.length) return { state, result: undefined };
+      const answered = state.asks.filter((item) => item.agentId === agentId && item.answer && item.answeredAt);
+      const previous = answered.length ? answered.reduce((a, b) => (b.answeredAt! >= a.answeredAt! ? b : a)).answer : null;
+      const text = previous && answer.trim().startsWith(previous) ? answer.trim().slice(previous.length).trim() : answer.trim();
+      if (!text) return { state, result: undefined };
       const ids = new Set(open.map((item) => item.id));
-      return { state: { ...state, asks: state.asks.map((item) => (ids.has(item.id) ? { ...item, answer: answer.trim(), answeredAt: at } : item)) }, result: undefined };
+      return { state: { ...state, asks: state.asks.map((item) => (ids.has(item.id) ? { ...item, answer: text, answeredAt: at } : item)) }, result: undefined };
     });
   }
 }

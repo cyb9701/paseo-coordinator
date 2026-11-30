@@ -279,6 +279,14 @@ test("ask first: a pending question window is sent back with the question; the a
   await actions.recordAskAnswer("a1", "Cursor needs a stable sort key we do not have.");
   const [ask] = (await store.read()).asks;
   assert.equal(ask!.answer, "Cursor needs a stable sort key we do not have.");
+  // 같은 턴에서 다시 물으면 대화에 사람 메시지가 없어 앞 답과 새 답이 한 덩어리로 읽힌다. 새 답에는 새로 쓴 것만 붙는다.
+  await actions.ask(paseo, "a1", "What about offset?");
+  await actions.recordAskAnswer("a1", "Cursor needs a stable sort key we do not have.");
+  assert.equal((await store.read()).asks[1]!.answer, null);
+  await actions.recordAskAnswer("a1", "Cursor needs a stable sort key we do not have.\nOffset is fine for under 10k rows.");
+  const asks = (await store.read()).asks;
+  assert.equal(asks[0]!.answer, "Cursor needs a stable sort key we do not have.");
+  assert.equal(asks[1]!.answer, "Offset is fine for under 10k rows.");
 });
 
 test("summary JSON is parsed even inside a code block", () => {
