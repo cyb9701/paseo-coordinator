@@ -27,25 +27,21 @@ import { Actions, answerFromQuestion } from "./server/actions";
 import { COORDINATOR_TOOL_NAMES, CoordinatorHome, coordinatorCharter, coordinatorTools, isCoordinatorAgent, requestDigest, sendToCoordinator } from "./server/coordinator";
 import { AgentGoneError, Outbox } from "./server/outbox";
 import type { PaseoApi } from "./server/paseo-api";
-import { rememberQuestionWindow, resolveQuestionWindow } from "./server/question-windows";
+import { questionsOf, rememberQuestionWindow, resolveQuestionWindow } from "./server/question-windows";
 import { replayLostCalls } from "./server/replay";
 import { AutoJudge, isJudge } from "./server/judge";
 import { StateStore } from "./server/store";
 import { Summarizer, isSummarizer } from "./server/summary";
-import { mergeRuns, recentExchanges } from "./server/timeline";
+import { type Exchange, mergeRuns, recentExchanges } from "./server/timeline";
 import { WorkspaceStatusReader } from "./server/workspace-status";
 import { WorkspaceDirectory, workspaceDirectoryPath } from "./server/workspaces";
 
 /** hook 이 유실돼도 쌓인 메시지가 나가도록 도는 간격. */
 const PERIODIC_MS = 60_000;
 
-/**
- * 에이전트의 마지막 응답. 질문하기의 답으로 붙인다. 질문 창을 거절하며 물었으면 그 물음이 대화에 끼어야, 물음 앞뒤의 에이전트 말이
- * 한 덩어리로 합쳐지지 않는다.
- */
-async function lastAgentText(paseo: PaseoApi, agentId: string, windows: readonly QuestionWindow[]): Promise<string | null> {
-  const exchanges = mergeRuns(await recentExchanges(paseo, agentId, 60, windows).catch(() => []));
-  return [...exchanges].reverse().find((item) => item.role === "agent")?.text ?? null;
+/** 먼저 묻기의 답을 고를 대화. 물음이 닿은 줄을 찾아야 해서, 그 뒤로 도구 호출이 많아도 물음이 남도록 넉넉히 읽는다. */
+async function askExchanges(paseo: PaseoApi, agentId: string, windows: readonly QuestionWindow[]): Promise<Exchange[]> {
+  return recentExchanges(paseo, agentId, 200, windows).catch(() => []);
 }
 
 export default function contribute(server: PluginServerContext) {
@@ -152,10 +148,12 @@ export default function contribute(server: PluginServerContext) {
     // 질문 창을 남겨 두면 닫힐 때 답을 대화에 끼울 수 있다. 플러그인이 띄운 일회용 에이전트는 사람에게 묻지 않으므로 뺀다.
     if (request.kind === "question" && !agent.background) await rememberQuestionWindow(store, agent.id, request).catch(logFailure("remember question window"));
     if (request.kind === "question") {
-      // 질문하기로 물었던 것이 있으면, 에이전트가 다시 질문 창을 띄우기 전에 쓴 응답이 그 답이다. 이 hook 은 host 의 모든 에이전트의
-      // 질문 창에 돌므로, 물은 것이 없으면 대화를 읽지 않는다.
+      // 먼저 묻기로 물은 것이 있으면, 물음이 닿은 뒤 이 질문 창을 띄우기 전까지 쓴 말이 그 답이다. 말 없이 곧바로 띄웠으면 이 질문
+      // 창의 질문이 답이다. 이 hook 은 host 의 모든 에이전트의 질문 창에 돌므로, 물은 것이 없으면 대화를 읽지 않는다.
       if (await hasOpenAsk(agent.id)) {
-        await actions.recordAskAnswer(agent.id, await lastAgentText(paseo, agent.id, (await store.read()).questionWindows)).catch(logFailure("record ask answer"));
+        await actions
+          .recordAskAnswer(agent.id, await askExchanges(paseo, agent.id, (await store.read()).questionWindows), questionsOf(request.input))
+          .catch(logFailure("record ask answer"));
       }
       // 플러그인 재시작으로 잃은 결정이 있으면 질문 창이 뜨기 전에 되살린다. 그래야 결정 카드 안에 이 질문이 들어가고, 답하면 결정에 남는다.
       // 하위 에이전트는 부모가 처리하므로 건너뛴다.
@@ -211,7 +209,7 @@ export default function contribute(server: PluginServerContext) {
       )
       .catch(logFailure("drop stale judgment"));
     if (await hasOpenAsk(agent.id)) {
-      await actions.recordAskAnswer(agent.id, await lastAgentText(paseo, agent.id, (await store.read()).questionWindows)).catch(logFailure("record ask answer"));
+      await actions.recordAskAnswer(agent.id, await askExchanges(paseo, agent.id, (await store.read()).questionWindows)).catch(logFailure("record ask answer"));
     }
     await outbox.flushAfterTurn(paseo, agent.id).catch((error) => {
       if (!(error instanceof AgentGoneError)) logFailure("flush outbox")(error);

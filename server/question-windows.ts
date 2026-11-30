@@ -2,7 +2,7 @@ import type { QuestionWindow } from "../shared/model";
 import type { StateStore } from "./store";
 
 /** 질문 창 요청에서 질문 문장을 꺼낸다. Paseo 는 provider 와 관계없이 input.questions[].question(없으면 header)으로 준다. */
-function questionsOf(input: unknown): string[] {
+export function questionsOf(input: unknown): string[] {
   const questions = (input as { questions?: unknown } | undefined)?.questions;
   if (!Array.isArray(questions)) return [];
   return questions

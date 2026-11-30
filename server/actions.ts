@@ -1,9 +1,10 @@
 import { answerMessage, askMessage, redoMessage, requestMessage, revertMessage, todoDoneMessage } from "../shared/messages";
-import { ANSWERED_IN_QUESTION_WINDOW, type Decision, REVIEWABLE_STATUSES, type WorkRequest } from "../shared/model";
+import { ANSWERED_IN_QUESTION_WINDOW, type Ask, type Decision, REVIEWABLE_STATUSES, type WorkRequest } from "../shared/model";
 import { CoordinatorError } from "../shared/errors";
 import { AgentGoneError, type Outbox } from "./outbox";
 import type { PaseoApi } from "./paseo-api";
 import { type StateStore, nextId } from "./store";
+import type { Exchange } from "./timeline";
 
 // 에이전트에게 가는 문장은 shared/messages.ts 에서 만든다. 화면이 같은 파일로 그 문장을 다시 알아본다.
 
@@ -222,25 +223,48 @@ export class Actions {
   }
 
   /**
-   * 답을 기다리는 질문에 에이전트의 응답을 붙인다. 에이전트가 턴을 끝내거나 다시 질문 창을 띄울 때 부른다.
-   * 질문 창이 떠 있을 때 물으면 질문 창을 거절하는 것으로 전해져 대화에 사람 메시지가 남지 않는다. 그래서 같은 턴에서 두 번 물으면
-   * 앞 답과 새 답이 이어진 에이전트 메시지로 합쳐져 읽힌다(mergeRuns). 앞 물음의 답으로 시작하면 그 부분을 떼고 새로 쓴 것만 붙인다.
-   * 떼고 남은 것이 없으면 아직 새 답을 쓰지 않은 것이다.
+   * 답을 기다리는 물음에 에이전트의 답을 붙인다. 에이전트가 턴을 끝내거나 다시 질문 창을 띄울 때 부른다. 물음마다 askReply 로 답을 고른다.
+   * 질문 창이 뜰 때는 questions 에 그 질문 창의 질문을 준다. 물음이 닿은 뒤 에이전트가 말 없이 곧바로 질문 창을 띄웠으면, 물음에 대한
+   * 대답이 그 질문에 들어 있으므로 그것을 답으로 남긴다(사용자 결정). 남기지 않으면 물음이 열린 채 남는다.
    */
-  async recordAskAnswer(agentId: string, answer: string | null): Promise<void> {
-    if (!answer?.trim()) return;
+  async recordAskAnswer(agentId: string, exchanges: readonly Exchange[], questions: readonly string[] = []): Promise<void> {
     const at = new Date().toISOString();
     await this.store.update((state) => {
-      const open = state.asks.filter((item) => item.agentId === agentId && !item.answer);
-      if (!open.length) return { state, result: undefined };
-      const answered = state.asks.filter((item) => item.agentId === agentId && item.answer && item.answeredAt);
-      const previous = answered.length ? answered.reduce((a, b) => (b.answeredAt! >= a.answeredAt! ? b : a)).answer : null;
-      const text = previous && answer.trim().startsWith(previous) ? answer.trim().slice(previous.length).trim() : answer.trim();
-      if (!text) return { state, result: undefined };
-      const ids = new Set(open.map((item) => item.id));
-      return { state: { ...state, asks: state.asks.map((item) => (ids.has(item.id) ? { ...item, answer: text, answeredAt: at } : item)) }, result: undefined };
+      let changed = false;
+      const asks = state.asks.map((item) => {
+        if (item.agentId !== agentId || item.answer) return item;
+        const reply = askReply(exchanges, item);
+        const text = reply === null ? "" : reply || questions.join("\n").trim();
+        if (!text) return item;
+        changed = true;
+        return { ...item, answer: text, answeredAt: at };
+      });
+      return { state: changed ? { ...state, asks } : state, result: undefined };
     });
   }
+}
+
+/**
+ * 먼저 묻기 한 건의 답이 될 에이전트의 말. 물음이 담긴 사람 줄(쉴 때 보낸 메시지, 또는 질문 창을 거절하며 보낸 글. 후자는
+ * withQuestionWindows 가 대화에 끼워 넣는다) 다음부터 그다음 사람 줄 전까지 에이전트가 쓴 말이다. 대화의 마지막 에이전트 메시지를 답으로
+ * 쓰면 두 가지가 틀렸다. 일하는 중에 물으면 물음이 outbox 에서 기다리는 동안 턴이 끝나, 물음이 닿기 전의 말(코드 리뷰 결과)이 답이
+ * 됐다. 같은 턴에서 이어 물으면 앞 답까지 함께 붙었다.
+ * 물음이 아직 닿지 않았으면 null, 닿았지만 에이전트가 아직 아무 말도 하지 않았으면 빈 글이다. 같은 글로 두 번 물었을 수 있어서,
+ * 물은 시각보다 이른 줄은 그 물음으로 보지 않는다.
+ */
+export function askReply(exchanges: readonly Exchange[], ask: Pick<Ask, "text" | "at">): string | null {
+  const message = askMessage(ask.text).trim();
+  const since = Date.parse(ask.at);
+  const start = exchanges.findIndex(
+    (item) => item.role === "user" && item.text.includes(message) && (!item.at || Number.isNaN(Date.parse(item.at)) || Date.parse(item.at) >= since),
+  );
+  if (start < 0) return null;
+  const reply: string[] = [];
+  for (const item of exchanges.slice(start + 1)) {
+    if (item.role === "user" || item.role === "answer") break;
+    if (item.role === "agent") reply.push(item.text);
+  }
+  return reply.join("\n").trim();
 }
 
 /**

@@ -21,7 +21,7 @@ import { CoordinatorHome, coordinatorCharter, coordinatorTools, digestPrompt, re
 import { AutoJudge, parseJudgment } from "../server/judge";
 import { WorkspaceStatusReader } from "../server/workspace-status";
 import { WorkspaceDirectory } from "../server/workspaces";
-import { clipMiddle, exchangesOf, promptTurn, withQuestionWindows } from "../server/timeline";
+import { type Exchange, clipMiddle, exchangesOf, promptTurn, withQuestionWindows } from "../server/timeline";
 import { rememberQuestionWindow, resolveQuestionWindow } from "../server/question-windows";
 
 const base: DecisionInput = {
@@ -276,17 +276,59 @@ test("ask first: a pending question window is sent back with the question; the a
   assert.equal(sent.length, 0);
   assert.match(JSON.stringify(responded[0]), /perm1/);
   assert.match(JSON.stringify(responded[0]), /Why not cursor pagination/);
-  await actions.recordAskAnswer("a1", "Cursor needs a stable sort key we do not have.");
-  const [ask] = (await store.read()).asks;
-  assert.equal(ask!.answer, "Cursor needs a stable sort key we do not have.");
-  // 같은 턴에서 다시 물으면 대화에 사람 메시지가 없어 앞 답과 새 답이 한 덩어리로 읽힌다. 새 답에는 새로 쓴 것만 붙는다.
+  // 질문 창을 거절하며 보낸 물음은 withQuestionWindows 가 사람 줄로 끼워 넣는다. 그 앞의 말은 답이 아니다.
+  const later = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+  const first: Exchange[] = [
+    { role: "agent", text: "I recorded two decisions.", at: later(-60) },
+    { role: "user", text: askMessage("Why not cursor pagination?"), at: later(1) },
+    { role: "agent", text: "Cursor needs a stable sort key we do not have.", at: later(2) },
+  ];
+  await actions.recordAskAnswer("a1", first);
+  assert.equal((await store.read()).asks[0]!.answer, "Cursor needs a stable sort key we do not have.");
+  // 같은 턴에서 다시 물어도 새 물음 뒤의 말만 그 답이다. 앞 답이 이어 붙지 않는다.
   await actions.ask(paseo, "a1", "What about offset?");
-  await actions.recordAskAnswer("a1", "Cursor needs a stable sort key we do not have.");
-  assert.equal((await store.read()).asks[1]!.answer, null);
-  await actions.recordAskAnswer("a1", "Cursor needs a stable sort key we do not have.\nOffset is fine for under 10k rows.");
+  const second: Exchange[] = [...first, { role: "user", text: askMessage("What about offset?"), at: later(3) }, { role: "agent", text: "Offset is fine for under 10k rows.", at: later(4) }];
+  await actions.recordAskAnswer("a1", second);
   const asks = (await store.read()).asks;
   assert.equal(asks[0]!.answer, "Cursor needs a stable sort key we do not have.");
   assert.equal(asks[1]!.answer, "Offset is fine for under 10k rows.");
+});
+
+test("ask first: an answer is only what the agent wrote after the question reached it, or the question window it asked instead", async () => {
+  const store = await tempStore();
+  const paseo = {
+    agents: {
+      ref: () => ({
+        refresh: async () => ({ agent: { status: "running", archivedAt: null, pendingPermissions: [] } }),
+        send: async () => undefined,
+      }),
+    },
+  } as unknown as PaseoApi;
+  const actions = new Actions(store, new Outbox(store));
+  const later = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+  // 일하는 중에 물으면 물음은 outbox 에서 기다린다. 그 사이 턴이 끝나도 그 턴의 마지막 말(코드 리뷰 결과)은 답이 아니다.
+  await actions.ask(paseo, "a1", "When does a user have no profile?");
+  const review: Exchange = { role: "agent", text: "10 findings (2 Important)", at: later(1) };
+  await actions.recordAskAnswer("a1", [review]);
+  assert.equal((await store.read()).asks[0]!.answer, null);
+  // 닿은 뒤에는 그다음 사람 줄 전까지의 말이 답이다.
+  const delivered: Exchange[] = [
+    review,
+    { role: "user", text: askMessage("When does a user have no profile?"), at: later(2) },
+    { role: "agent", text: "Only after a hard delete.", at: later(3) },
+    { role: "answer", text: "Guard: keep NULL", at: later(4) },
+    { role: "agent", text: "Editing the migration now.", at: later(5) },
+  ];
+  await actions.recordAskAnswer("a1", delivered);
+  assert.equal((await store.read()).asks[0]!.answer, "Only after a hard delete.");
+  // 물음이 닿은 뒤 말 없이 곧바로 질문 창을 띄우면 그 질문이 답이다. 턴 끝에서는 질문이 없어 열린 채 둔다.
+  await actions.ask(paseo, "a1", "Why is country_code null?");
+  const asked: Exchange[] = [...delivered, { role: "user", text: askMessage("Why is country_code null?"), at: later(6) }];
+  await actions.recordAskAnswer("a1", asked);
+  assert.equal((await store.read()).asks[1]!.answer, null);
+  await actions.recordAskAnswer("a1", asked, ["country_code is never null in PROD. How should the guard treat it?"]);
+  assert.equal((await store.read()).asks[1]!.answer, "country_code is never null in PROD. How should the guard treat it?");
+  assert.equal((await store.read()).asks[0]!.answer, "Only after a hard delete.");
 });
 
 test("summary JSON is parsed even inside a code block", () => {
