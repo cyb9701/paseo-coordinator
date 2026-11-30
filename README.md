@@ -60,7 +60,7 @@ A stopped-decision card stays folded as "The agent is still recording decisions"
 
 An open stopped-decision card stays short:
 
-- the title says what to decide now, from a small-model summary
+- the title says what to decide now in one short sentence, from a small-model summary; it names decisions by number and leaves their content to the list and the question window below
 - each decision as a title, the agent's proposal in two lines, an assumption warning, and its alternatives as chips
 - a note box and one button: "Go ahead as proposed", or "Send answer" once you pick an alternative or write a note
 - "Ask first" to ask the agent before deciding; the question and its answer stay on the card

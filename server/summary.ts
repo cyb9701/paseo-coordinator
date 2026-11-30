@@ -284,6 +284,6 @@ const SUMMARY_INSTRUCTIONS = `You prepare a briefing for a person who oversees m
 
 Return JSON with:
 - before: what led here, in 2-4 sentences: what was asked, what the agent has done so far, and earlier decisions that matter.
-- ask: what the person must decide or check now, in 1-2 sentences. Name the options when there are any.
+- ask: the card title: what the person must decide or check now, in one sentence of at most about 80 characters. The card already shows each decision, the agent's question and its options right below the title, so name what is being decided and refer to decisions by number (such as #12); do not restate what a decision proposes or list the options (the options go in after).
 - after: one item per option or outcome: what happens next if the person picks it.
 - watchOut: things they must not miss: assumptions the agent did not verify, files also changed in other workspaces, failing checks, work that is hard to undo. Empty when there is nothing.`;
