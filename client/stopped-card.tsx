@@ -2,7 +2,7 @@ import { useAgent, useRpc } from "@getpaseo/plugin/client";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { type Decision, answerDecisionsRpc, askAgentRpc, composeAnswer, decisionTitle } from "../shared/model";
+import { type Ask, type Decision, answerDecisionsRpc, askAgentRpc, composeAnswer, decisionTitle } from "../shared/model";
 import { decisionBadges, summaryBadges } from "./card-badges";
 import { asksForStopped, handedOver, summaryForStopped } from "./card-summaries";
 import { useCoordinatorState } from "./coordinator-state";
@@ -92,6 +92,27 @@ function StoppedDecision({
           ))}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/** '먼저 묻기' 한 번의 물음과 답. 물음은 3줄, 답은 8줄까지 보이고 넘치면 '더 보기'로 펼친다. 잘린 채 끝나면 답의 결론을 놓친다. */
+function AskBox({ ask, ctx }: { ask: Ask; ctx: ViewContext }) {
+  const question = ctx.t("stopped.question", { text: ask.text });
+  const answer = ask.answer ? ctx.t("stopped.answer", { text: ask.answer }) : null;
+  const meta = { fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") };
+  return (
+    <View style={{ gap: SPACE.xs, padding: 10, borderRadius: RADIUS.md, backgroundColor: ctx.theme.colors.surface0 }}>
+      <ExpandableText text={question} lines={3} ctx={ctx} style={{ ...meta, color: ctx.theme.colors.foreground, fontWeight: "600" }}>
+        {question}
+      </ExpandableText>
+      {answer ? (
+        <ExpandableText text={answer} lines={8} ctx={ctx} style={{ ...meta, color: ctx.theme.colors.foreground }}>
+          {answer}
+        </ExpandableText>
+      ) : (
+        <Text style={{ ...meta, color: ctx.theme.colors.foregroundMuted }}>{ctx.t("stopped.waitingAnswer", { ago: formatAgo(ask.at, ctx.now, ctx.t) })}</Text>
+      )}
     </View>
   );
 }
@@ -196,15 +217,11 @@ export function StoppedCard({ agentId, decisions, ctx }: { agentId: string; deci
         </View>
       )}
       {asks.length ? (
-        <View style={{ gap: SPACE.sm, padding: 10, borderRadius: RADIUS.md, backgroundColor: ctx.theme.colors.surface0 }}>
+        // 물음마다 칸을 나눈다. 한 상자에 모으면 어디까지가 앞 물음의 답인지 보이지 않았다. 답은 몇 천 자까지 와서 접어 두고 '더 보기'로 펼친다.
+        <View style={{ gap: SPACE.sm }}>
           <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, fontWeight: "600" }}>{ctx.t("stopped.qa")}</Text>
           {asks.map((item) => (
-            <View key={item.id} style={{ gap: SPACE.xxs }}>
-              <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.meta }}>{ctx.t("stopped.question", { text: item.text })}</Text>
-              <Text selectable numberOfLines={8} style={{ color: item.answer ? ctx.theme.colors.foreground : ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>
-                {item.answer ? ctx.t("stopped.answer", { text: item.answer }) : ctx.t("stopped.waitingAnswer", { ago: formatAgo(item.at, ctx.now, ctx.t) })}
-              </Text>
-            </View>
+            <AskBox key={item.id} ask={item} ctx={ctx} />
           ))}
         </View>
       ) : null}
