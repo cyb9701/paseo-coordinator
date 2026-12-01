@@ -23,7 +23,7 @@ This plugin lets you do all three from short cards instead of long conversations
 
 [한국어 소개](OVERVIEW.ko.md)
 
-![Progress: rows per workspace with agent cards by how much they wait on you, and a workspace's decisions open below its row, one line each](assets/progress.png)
+![Progress: rows per workspace with agent cards by how much they wait on you (an agent that stopped on decisions and one the coordinator found asking to push wait on you; one finished with a decision to review), and a workspace's decisions open below its row, one line each](assets/progress.png)
 
 ## How it works
 
@@ -112,7 +112,7 @@ Below the three sections, "Answered for you" lists the five latest facts the plu
 
 <p>
   <img src="assets/inbox.png" alt="Needs my decision: a card for an agent that stopped on three decisions and asked in its question window, with project › workspace, a Decision label and what to decide by decision number, background lines tagged with their source, must-not-miss lines for assumptions and hard-to-undo decisions, then each question and its options as the agent wrote them, the note that a question window takes no photos, Send answer, Skip and Ask first" width="49%">
-  <img src="assets/review.png" alt="My tasks: a task card with the command to run, a note box and Done; To review: a decision an agent made and kept going with, one line with Looks right, Revert and Redo differently, changes no decision explains and overlapping files, then a work report the coordinator could not confirm with its note; Answered for you: the branch the plugin sent to an agent" width="49%">
+  <img src="assets/review.png" alt="My tasks: a task card with the command to run, a note box and Done; To review: per workspace, a decision an agent made and kept going with, one line with Looks right, Revert and Redo differently, with changes no decision explains and files another workspace also changed; Answered for you: the branch the plugin sent to an agent" width="49%">
 </p>
 
 **Progress.** A table of every agent on the host; a sub-agent in its parent's workspace folds into the parent's card. Each row is a workspace; the columns say how much it waits on you: needs my decision, to review, working, waiting. Each cell holds agent cards with the state, the last reply, the title of the agent's latest work report on one line and the agent's decisions waiting or to review. Rows that wait on you come first. Rows of watched projects also show pull request state, decisions waiting and to review, changed files no decision covers (once the workspace has recorded decisions) and files another workspace also changed.
