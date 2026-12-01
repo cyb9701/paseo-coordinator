@@ -3,6 +3,7 @@ import { ANSWERED_IN_QUESTION_WINDOW, type Ask, type Decision, REVIEWABLE_STATUS
 import { CoordinatorError } from "../shared/errors";
 import type { MessageImage } from "../shared/images";
 import { AgentGoneError, type Outbox } from "./outbox";
+import { decisionNumbers } from "./question-windows";
 import type { PaseoApi } from "./paseo-api";
 import { type StateStore, nextId } from "./store";
 import type { Exchange } from "./timeline";
@@ -284,12 +285,6 @@ interface AnsweredQuestion {
 }
 
 /** 글에 쓴 결정 번호(#12). #12 가 #123 에 걸리지 않도록 숫자 전체를 읽는다. */
-function decisionNumbers(texts: readonly string[]): Set<number> {
-  const numbers = new Set<number>();
-  for (const text of texts) for (const match of text.matchAll(/#(\d+)/g)) numbers.add(Number(match[1]));
-  return numbers;
-}
-
 /**
  * 질문 창의 답을 질문마다 읽는다. answers 의 키는 질문 문장이거나 header 다(Paseo 앱은 header 로, 이 플러그인의 카드는 질문 문장으로
  * 보낸다). 에이전트는 결정 번호를 header 에 쓰기도 하고 질문 문장에 쓰기도 해서, updatedInput.questions 가 있으면 키와 같은 질문을

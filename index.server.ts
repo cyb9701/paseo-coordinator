@@ -29,7 +29,7 @@ import { COORDINATOR_TOOL_NAMES, CoordinatorHome, coordinatorCharter, coordinato
 import { CardNotifier } from "./server/notify";
 import { AgentGoneError, Outbox, screenState } from "./server/outbox";
 import type { PaseoApi } from "./server/paseo-api";
-import { questionsOf, rememberQuestionWindow, resolveQuestionWindow } from "./server/question-windows";
+import { dropOverriddenDecisions, questionsOf, rememberQuestionWindow, resolveQuestionWindow } from "./server/question-windows";
 import { replayLostCalls } from "./server/replay";
 import { AutoJudge, isJudge } from "./server/judge";
 import { StateStore } from "./server/store";
@@ -226,6 +226,10 @@ export default function contribute(server: PluginServerContext) {
     if (!found) return;
     const where = { workspaceId: found.entry.id, projectId: found.entry.projectId, cwd: workspaceDirectoryPath(found.entry) };
     await replayLostCalls(paseo, store, agent.id, where).catch(logFailure("replay lost tool calls"));
+    // 사람이 질문 창 대신 대화로 방향을 바꾼 결정은 에이전트가 다시 묻지 않아 카드에 영영 남는다. 요약과 판정이 그 결정을 보지 않도록 그보다 먼저 내린다.
+    if (outcome.kind === "completed") {
+      await dropOverriddenDecisions(store, agent.id, () => recentExchanges(paseo, agent.id)).catch(logFailure("drop overridden decisions"));
+    }
     // 턴이 끝났으면 에이전트는 이 턴의 결정을 다 기록했다. 접어 둔 결정 카드를 이제 펼친다. 되살린 결정도 함께 넘기도록 그 뒤에 한다.
     await handOverDecisions(store, agent.id).catch(logFailure("hand over decisions"));
     await summarizer

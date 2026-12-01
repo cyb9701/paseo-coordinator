@@ -25,7 +25,7 @@ import type { WorkspaceEntry } from "../server/workspaces";
 import { WorkspaceStatusReader } from "../server/workspace-status";
 import { WorkspaceDirectory } from "../server/workspaces";
 import { type Exchange, clipMiddle, exchangesOf, promptTurn, withQuestionWindows } from "../server/timeline";
-import { rememberQuestionWindow, resolveQuestionWindow } from "../server/question-windows";
+import { dropOverriddenDecisions, rememberQuestionWindow, resolveQuestionWindow } from "../server/question-windows";
 import { Slots } from "../server/slots";
 
 const base: DecisionInput = {
@@ -2104,4 +2104,38 @@ test("hidden runs: at most two at once, a freed slot goes to the oldest waiter, 
   const b = await slots.take();
   a();
   b();
+});
+
+test("a stopped decision closes when the person redirected the agent instead of answering its question window and the agent did not ask again", async () => {
+  const store = await tempStore();
+  const where = { workspaceId: "w1", projectId: null, cwd: "/repo" };
+  const redirected = await recordDecision(store, "a1", where, { ...base, kind: "ux" });
+  const reasked = await recordDecision(store, "a1", where, { ...base, kind: "ux" });
+  const skipped = await recordDecision(store, "a2", where, { ...base, kind: "ux" });
+  const askedFirst = await recordDecision(store, "a3", where, { ...base, kind: "ux" });
+  // a1: 두 결정을 물은 창을 사람이 새 메시지로 취소했다. a2: 사람이 건너뛰기만 눌렀다. a3: 코디네이터의 '질문하기'로 돌려보냈다.
+  await rememberQuestionWindow(store, "a1", { id: "w1", input: { questions: [{ question: `#${redirected.number}: 언제 알릴까요?` }, { question: `#${reasked.number}: 어떻게 알릴까요?` }] } });
+  await resolveQuestionWindow(store, "a1", "w1", { behavior: "deny", message: "Permission request canceled" });
+  await rememberQuestionWindow(store, "a2", { id: "w2", input: { questions: [{ question: `#${skipped.number}: 언제 알릴까요?` }] } });
+  await resolveQuestionWindow(store, "a2", "w2", { behavior: "deny" });
+  await rememberQuestionWindow(store, "a3", { id: "w3", input: { questions: [{ question: `#${askedFirst.number}: 언제 알릴까요?` }] } });
+  await resolveQuestionWindow(store, "a3", "w3", { behavior: "deny", message: askMessage("OS 알림이 정말 없어?") });
+  const later = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+  const conversations: Record<string, Exchange[]> = {
+    a1: [
+      { role: "user", text: "새 카드가 나올 때만 알리는 걸로 조건을 바꾸자.", at: later(1) },
+      { role: "agent", text: `조건을 바꿔 진행합니다. #${reasked.number} 은 다시 여쭙겠습니다.`, at: later(2) },
+    ],
+    a2: [{ role: "agent", text: "답을 받지 못해 다른 일을 이어 갑니다.", at: later(1) }],
+    a3: [
+      { role: "user", text: askMessage("OS 알림이 정말 없어?"), at: later(1) },
+      { role: "agent", text: "확인해 보니 있습니다.", at: later(2) },
+    ],
+  };
+  for (const agentId of ["a1", "a2", "a3"]) await dropOverriddenDecisions(store, agentId, async () => conversations[agentId]!);
+  const status = new Map((await store.read()).decisions.map((item) => [item.id, item.status]));
+  assert.deepEqual(
+    [redirected, reasked, skipped, askedFirst].map((item) => status.get(item.id)),
+    ["dropped", "waiting", "waiting", "waiting"],
+  );
 });
