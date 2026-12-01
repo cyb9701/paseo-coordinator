@@ -159,13 +159,14 @@ export const summarySchema = z.object({
 export type Summary = z.output<typeof summarySchema>;
 
 /**
- * 코디네이터가 세션 대화를 읽고 남긴 판정. 세션마다 하나다. 사람이 다이제스트를 요청할 때만 코디네이터가 만든다.
+ * 코디네이터나 질문 찾기가 세션 대화를 읽고 남긴 판정. 세션마다 하나다.
  * question: 사람이 정하거나 답할 일이 있다. 한 문장 질문과 바로 보낼 수 있는 추천 답장(또는 부족한 정보)을 쓴다.
- * review: 사람이 확인할 결과가 있다(일을 마쳤다는 보고, 근거를 봐야 하는 결과).
- * idle: 사람이 할 일이 없다. 화면에는 보이지 않고, 다음 다이제스트에서 같은 대화를 다시 판정하지 않게 남긴다.
+ * idle: 사람이 할 일이 없다. 일을 마쳤다고만 하는 세션도 여기다. 화면에는 보이지 않고, 다음 다이제스트에서 같은 대화를 다시 판정하지 않게 남긴다.
  * evidenceId 는 판정할 때 읽은 대화의 지문이다. 대화가 바뀐 뒤에 쓴 판정은 받지 않는다.
+ * '확인할 결과'(review) 판정은 없앴다(사용자 결정, 2026-12-01). 일을 마쳤다는 세션마다 카드가 생겨 '확인 필요'가 넘쳤고, 사람이 되돌리거나
+ * 방향을 바꿀 일은 에이전트가 스스로 정한 결정과 대화와 어긋나는 보고뿐이다.
  */
-export const JUDGMENT_KINDS = ["question", "review", "idle"] as const;
+export const JUDGMENT_KINDS = ["question", "idle"] as const;
 
 export const judgmentInputSchema = z.object({
   kind: z.enum(JUDGMENT_KINDS),
@@ -177,8 +178,6 @@ export const judgmentInputSchema = z.object({
   reason: text(800).nullable().default(null),
   /** 추천할 근거가 부족하면 사람이 채워야 할 정보. */
   needsInput: text(600).nullable().default(null),
-  /** review 에서 사람이 확인할 것. */
-  check: text(800).nullable().default(null),
   /** 고를 수 있는 짧은 선택지. 사람이 누르면 답장 칸에 들어간다. */
   options: z.array(text(200)).max(4).default([]),
 });
@@ -191,6 +190,15 @@ export const judgmentSchema = judgmentInputSchema.extend({
   at: z.string(),
 });
 export type Judgment = z.output<typeof judgmentSchema>;
+
+/**
+ * 상태 파일의 판정 목록. 2026-12-01 전에 저장된 review 판정은 읽을 때 버린다. 그대로 읽으면 kind 가 맞지 않아 state.json 전체를 읽지 못하고,
+ * 상태 파일이 옆으로 밀려나 결정과 할 일을 모두 잃은 채 빈 상태로 시작한다. 예전 판정에 남은 check 칸은 스키마가 버린다.
+ */
+const storedJudgments = z.preprocess(
+  (value) => (Array.isArray(value) ? value.filter((item) => (item as { kind?: unknown } | null)?.kind !== "review") : value),
+  z.array(judgmentSchema),
+);
 
 /** 코디네이터가 사람이 요청한 다이제스트 동안 에이전트의 사실 질문에 대신 답한 기록. 사람이 무엇이 오갔는지 볼 수 있게 남긴다. */
 export const factAnswerSchema = z.object({
@@ -205,8 +213,10 @@ export type FactAnswer = z.output<typeof factAnswerSchema>;
 
 /**
  * 에이전트가 report_work 로 남긴 작업 보고. 일을 마쳤거나 더 갈 수 없을 때 한 번 쓴다.
- * 코디네이터가 다이제스트에서 대화와 대조해 verified(근거 확인, 닫음) 또는 needsPerson(사람이 봐야 함)으로 검토한다.
- * 검토하지 않았거나 needsPerson 인 보고는 사람이 확인할 때까지 인박스 '확인 필요'에 남는다.
+ * blocked: 에이전트가 사람 없이 더 갈 수 없다. 사람이 닫을 때까지 '내 결정 필요'에 카드로 남는다. 코디네이터는 검토하지 않는다.
+ * done: 카드를 만들지 않는다. 코디네이터가 다이제스트에서 대화와 대조해 verified(근거 확인, 닫음) 또는 needsPerson(보고가 대화와 어긋남,
+ * 에이전트가 잘못된 길에 있을 수 있음)으로 검토하고, needsPerson 이면 '확인 필요'에 오른다.
+ * 예전에는 모든 보고가 닫을 때까지 '확인 필요' 카드였는데, 일을 마칠 때마다 쌓여(76건) 사람이 정말 봐야 할 것이 묻혔다(사용자 결정, 2026-12-01).
  */
 export const REPORT_STATUSES = ["done", "blocked"] as const;
 
@@ -241,7 +251,8 @@ export type Report = z.output<typeof reportSchema>;
  * 사람이 직접 해야 할 일: 명령 실행, secret 등록, 외부 업체에 계정 요청처럼 에이전트가 할 수 없어 사람에게 맡긴 것.
  * 에이전트는 이런 일을 메시지 중간에 적고 계속 일하기도 한다. 그러면 멈춘 결정도 질문도 아니라 카드가 생기지 않고, 다음 메시지에 묻힌다.
  * 에이전트가 request_action 으로 남기거나(source agent), 질문 찾기가 턴 끝 메시지에서 뽑는다(source judge).
- * 에이전트는 멈추지 않았으므로 '확인 필요'에 두고 배지에 세지 않는다. 사람이 '했음'을 누르면 닫고 에이전트에게 알린다(사용자 결정).
+ * 에이전트는 기다리지 않고 진행하므로 인박스의 '내가 할 일'에 따로 둔다. 예전에는 '확인 필요'에 섞여, 에이전트가 스스로 정한 결정을
+ * 확인하는 자리가 할 일로 덮였다(사용자 결정, 2026-12-01). 사람이 '했음'을 누르면 닫고 에이전트에게 알린다.
  */
 export const todoInputSchema = z.object({
   /** 한 줄 제목. 무엇을 할지 동사로 끝낸다. */
@@ -313,7 +324,7 @@ export const stateSchema = z.object({
    */
   appLanguage: z.enum(["en", "ko"]).nullable().default(null),
   coordinator: coordinatorSchema.default({ workspaceId: null, agentId: null }),
-  judgments: z.array(judgmentSchema).default([]),
+  judgments: storedJudgments.default([]),
   facts: z.array(factAnswerSchema).default([]),
   reports: z.array(reportSchema).default([]),
   todos: z.array(todoSchema).default([]),
@@ -527,6 +538,18 @@ export function latestSummary(state: CoordinatorState, agentId: string): Summary
   return null;
 }
 
+/**
+ * 에이전트가 마지막으로 남긴 작업 보고. 완료 보고는 인박스 카드가 아니어서(사용자 결정, 2026-12-01) 진행 현황의 에이전트 카드에
+ * 한 줄로 보인다. 무엇을 마쳤다고 했는지는 여기서 훑는다.
+ */
+export function latestReport(state: CoordinatorState, agentId: string): Report | null {
+  for (let index = state.reports.length - 1; index >= 0; index -= 1) {
+    const item = state.reports[index]!;
+    if (item.agentId === agentId) return item;
+  }
+  return null;
+}
+
 /** 질문 창에서 답했는데 답 내용이 비어 있을 때 남기는 답. 화면은 이 값을 알아보고 화면 언어로 바꿔 보여 준다. */
 export const ANSWERED_IN_QUESTION_WINDOW = "(answered in the question window)";
 /** 플러그인이 다시 시작한 뒤, 에이전트 대화에서 이미 답한 결정에 남기는 답. */
@@ -577,17 +600,28 @@ export function decisionTitle(decision: Pick<Decision, "title" | "decision">): s
   return first.length > 90 ? `${first.slice(0, 88)}…` : first;
 }
 
-/** 화면에 보일 판정. idle 은 사람이 할 일이 없어서 뺀다. */
-export function visibleJudgments(state: CoordinatorState, kind: "question" | "review"): Judgment[] {
-  return state.judgments.filter((item) => item.kind === kind);
-}
-
 /** 사람이 할 일 중 아직 하지 않은 것. */
 export function openTodos(state: CoordinatorState): Todo[] {
   return state.todos.filter((item) => item.status === "open");
 }
 
-/** 사람이 확인할 보고: 닫히지 않은 것. 코디네이터가 verified 로 검토한 보고는 닫혀서 빠진다. */
-export function openReports(state: CoordinatorState): Report[] {
-  return state.reports.filter((item) => !item.closed);
+/** 에이전트가 사람 없이 더 갈 수 없다고 보고했고 사람이 아직 닫지 않았다. '내 결정 필요'의 카드다. */
+export function isBlockedReport(report: Report): boolean {
+  return !report.closed && report.status === "blocked";
+}
+
+export function blockedReports(state: CoordinatorState): Report[] {
+  return state.reports.filter(isBlockedReport);
+}
+
+/**
+ * 코디네이터가 대화와 맞지 않는다고 본 완료 보고. '확인 필요'의 카드다. 검토하지 않은 완료 보고는 카드가 아니다.
+ * 막힌 보고는 needsPerson 이어도 '내 결정 필요'에 이미 있으므로 뺀다(예전에는 코디네이터가 막힌 보고도 검토했다).
+ */
+export function isNeedsPersonReport(report: Report): boolean {
+  return !report.closed && report.status === "done" && report.review?.verdict === "needsPerson";
+}
+
+export function needsPersonReports(state: CoordinatorState): Report[] {
+  return state.reports.filter(isNeedsPersonReport);
 }

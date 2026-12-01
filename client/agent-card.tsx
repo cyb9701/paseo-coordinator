@@ -3,8 +3,10 @@ import { useAgent, useAgents, usePaseo } from "@getpaseo/plugin/client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { latestReport } from "../shared/model";
 import { lastAssistantText, previewBucket } from "./agent-preview";
 import { type ColumnKey, columnColor, isVisibleAgent, stateColor } from "./agent-state";
+import { useCoordinatorState } from "./coordinator-state";
 import { useClassifier } from "./pending-store";
 import { formatAgo } from "./time";
 import { CtaButton, type ViewContext, SPACE, RADIUS, lineHeight } from "./ui";
@@ -82,7 +84,7 @@ function SubSessionRow({ agentRef, ctx }: { agentRef: AgentRef; ctx: ViewContext
 }
 
 /**
- * 진행 현황 표의 에이전트 카드. 상태, 마지막 응답 한두 줄, 이 에이전트의 결정(답 대기, 확인 전)을 보인다.
+ * 진행 현황 표의 에이전트 카드. 상태, 마지막 응답 한두 줄, 마지막 작업 보고 제목 한 줄, 이 에이전트의 결정(답 대기, 확인 전)을 보인다.
  * 결정을 처리하는 곳은 인박스다. 카드는 어디를 열어야 하는지 알려 준다.
  */
 export function AgentCard({
@@ -114,6 +116,8 @@ export function AgentCard({
   }));
   const running = agent?.status === "running";
   const preview = useLastAssistantText(agentRef, agent ? previewBucket(agent.lastActivityAt, running) : null);
+  const { state: coordinator } = useCoordinatorState();
+  const report = coordinator ? latestReport(coordinator, agentRef.id) : null;
   if (!agent) return null;
   const state = classify.state(agent);
   const color = columnColor(column, ctx.theme);
@@ -146,6 +150,14 @@ export function AgentCard({
       {preview.data ? (
         <Text numberOfLines={2} style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
           {preview.data}
+        </Text>
+      ) : null}
+      {report ? (
+        <Text
+          numberOfLines={1}
+          style={{ color: report.status === "blocked" && !report.closed ? ctx.theme.colors.statusDanger : ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}
+        >
+          {ctx.t("card.lastReport", { title: report.title ?? report.summary })}
         </Text>
       ) : null}
       {decisions.unreviewed ? (

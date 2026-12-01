@@ -2,11 +2,11 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ANSWERED_IN_QUESTION_WINDOW, type DecisionInput, addRequestRpc, composeAnswer, openReports, readAnswer, reportSchema } from "../shared/model";
+import { ANSWERED_IN_QUESTION_WINDOW, type DecisionInput, addRequestRpc, blockedReports, composeAnswer, needsPersonReports, readAnswer, reportSchema } from "../shared/model";
 import type { MessageImage } from "../shared/images";
 import { Actions, answerFromQuestion } from "../server/actions";
 import { agentInstructions, decisionTools, handOverDecisions, parentOf, recordDecision, relativeTo, saveReport, saveSuggestion, saveTodo, shouldStop } from "../server/agent-tools";
@@ -804,7 +804,8 @@ test("a judgment needs fresh evidence, an idle session and the fields of its kin
   const { store, read, judge, call, run, fake } = await boardSetup([{ id: "a1", workspaceId: "w1" }]);
   const { evidenceId } = (await call(read, { agentId: "a1" })) as { evidenceId: string };
   await assert.rejects(run(judge, { agentId: "a1", evidenceId, kind: "question", question: "Which branch?" }), /recommendation or needsInput/);
-  await assert.rejects(run(judge, { agentId: "a1", evidenceId, kind: "review" }), /needs check/);
+  // '확인할 결과' 판정은 없앴다. 도구 입력에서 받지 않는다.
+  assert.equal(judge.input.safeParse({ agentId: "a1", evidenceId, kind: "review", check: "Open the PR" }).success, false);
   await run(judge, { agentId: "a1", evidenceId, kind: "question", question: "Which branch?", recommendation: "Use main.", reason: "Repo default" });
   assert.equal((await store.read()).judgments[0]!.recommendation, "Use main.");
   // 대화가 바뀐 뒤에 쓴 판정은 받지 않는다.
@@ -831,21 +832,70 @@ test("factual answers go out only inside a digest the person requested, once per
   await assert.rejects(run(fact, { cycleId: "c2", agentId: "a1", evidenceId, answer: "x" }), /No digest/);
 });
 
-test("reports: verified ones close, needsPerson ones stay for the person, and the person can close them", async () => {
+test("reports: the coordinator reviews only finished work, needsPerson ones go to the person, blocked ones wait for the person to close them", async () => {
   const { store, deps, review, call, run } = await boardSetup([{ id: "a1", workspaceId: "w1" }]);
   const evidence = [{ basis: "verified" as const, text: "npm test passed" }];
   const r1 = await saveReport(store, "a1", where, { status: "done", title: "Endpoints added", summary: "Added endpoints", evidence, files: ["/repo/src/a.ts"] });
-  const r2 = await saveReport(store, "a1", where, { status: "blocked", title: "Blocked on API key", summary: "Need API key", evidence, files: [] });
+  const r2 = await saveReport(store, "a1", where, { status: "done", title: "Paging added", summary: "Added paging", evidence, files: [] });
+  const r3 = await saveReport(store, "a1", where, { status: "blocked", title: "Blocked on API key", summary: "Need API key", evidence, files: [] });
   assert.deepEqual(r1!.files, ["src/a.ts"]);
+  // 막힌 보고는 이미 내 결정 필요에 있다. 코디네이터의 검토 목록에 없고 검토도 받지 않는다.
   const listed = (await call(review, {})) as { title: string | null }[];
-  assert.deepEqual(listed.map((item) => item.title), ["Endpoints added", "Blocked on API key"]);
+  assert.deepEqual(listed.map((item) => item.title), ["Endpoints added", "Paging added"]);
+  await assert.rejects(run(review, { reportId: r3!.id, verdict: "verified" }), /not an open report of finished work/);
+  // 검토 전 완료 보고는 카드가 아니다.
+  assert.deepEqual(needsPersonReports(await store.read()), []);
   await run(review, { reportId: r1!.id, verdict: "verified", note: "tests shown" });
-  await run(review, { reportId: r2!.id, verdict: "needsPerson", note: "blocked" });
+  await run(review, { reportId: r2!.id, verdict: "needsPerson", note: "no test run in the conversation" });
   const state = await store.read();
-  assert.deepEqual(openReports(state).map((item) => item.id), [r2!.id]);
+  assert.deepEqual(needsPersonReports(state).map((item) => item.id), [r2!.id]);
+  assert.deepEqual(blockedReports(state).map((item) => item.id), [r3!.id]);
   assert.equal(((await call(review, {})) as unknown[]).length, 0);
-  await new Actions(store, deps.outbox).closeReport(r2!.id);
-  assert.equal(openReports(await store.read()).length, 0);
+  const actions = new Actions(store, deps.outbox);
+  await actions.closeReport(r2!.id);
+  await actions.closeReport(r3!.id);
+  assert.deepEqual(needsPersonReports(await store.read()), []);
+  assert.deepEqual(blockedReports(await store.read()), []);
+});
+
+test("a state file with judgments of the removed review kind still loads, without them", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "coord-legacy-"));
+  const judgment = { agentId: "a1", workspaceId: "w1", projectId: "p1", evidenceId: "e1", at: "t", question: null, recommendation: null, reason: null, needsInput: null, options: [] };
+  const saved = {
+    version: 1,
+    seq: 3,
+    decisions: [{ ...base, id: "d1", number: 1, agentId: "a1", workspaceId: "w1", projectId: "p1", at: "t", stop: false, status: "unreviewed" }],
+    judgments: [
+      { ...judgment, kind: "review", check: "Open the PR" },
+      { ...judgment, agentId: "a2", kind: "question", question: "Which branch?", recommendation: "main", check: null },
+      { ...judgment, agentId: "a3", kind: "idle" },
+    ],
+  };
+  await writeFile(join(directory, "state.json"), JSON.stringify(saved), "utf8");
+  const state = await new StateStore(directory).read();
+  assert.deepEqual(state.judgments.map((item) => [item.agentId, item.kind]), [["a2", "question"], ["a3", "idle"]]);
+  assert.equal(state.decisions.length, 1);
+  assert.equal(state.seq, 3);
+  // 읽지 못한 파일로 보고 옆에 밀어 두지 않았다.
+  assert.deepEqual((await readdir(directory)).filter((name) => name.startsWith("state.json.bad")), []);
+});
+
+test("old reports of finished work the coordinator has not reviewed are trimmed; blocked and needsPerson ones stay", async () => {
+  const store = await tempStore();
+  const evidence = [{ basis: "verified" as const, text: "t" }];
+  const blocked = await saveReport(store, "a1", where, { status: "blocked", title: "Blocked", summary: "s", evidence, files: [] });
+  const disputed = await saveReport(store, "a1", where, { status: "done", title: "Disputed", summary: "s", evidence, files: [] });
+  await store.update((state) => ({
+    state: { ...state, reports: state.reports.map((item) => (item.id === disputed!.id ? { ...item, review: { verdict: "needsPerson" as const, note: null, at: "t" } } : item)) },
+    result: undefined,
+  }));
+  const first = await saveReport(store, "a1", where, { status: "done", title: "First", summary: "s", evidence, files: [] });
+  for (let index = 0; index < 500; index += 1) await saveReport(store, "a1", where, { status: "done", title: `Done ${index}`, summary: "s", evidence, files: [] });
+  const ids = (await store.read()).reports.map((item) => item.id);
+  assert.equal(ids.length, 500);
+  assert.ok(ids.includes(blocked!.id));
+  assert.ok(ids.includes(disputed!.id));
+  assert.equal(ids.includes(first!.id), false);
 });
 
 test("reports saved before titles existed still load, with no title", () => {
@@ -934,7 +984,7 @@ async function judgeSetup(agents: Parameters<typeof boardPaseo>[0], answer: unkn
 }
 
 test("a turn that ends with no card is judged by a one-off agent that only makes a card", async () => {
-  const answer = { kind: "question", question: "어느 브랜치에서 할까요?", recommendation: "main 에서 하세요.", reason: "기본 브랜치", needsInput: null, check: null, options: ["main", "develop"] };
+  const answer = { kind: "question", question: "어느 브랜치에서 할까요?", recommendation: "main 에서 하세요.", reason: "기본 브랜치", needsInput: null, options: ["main", "develop"] };
   const { store, created, judge, fake } = await judgeSetup([{ id: "a1", workspaceId: "w1" }], answer);
   judge.request(fake.paseo, "a1");
   await judge.idle();
@@ -942,6 +992,13 @@ test("a turn that ends with no card is judged by a one-off agent that only makes
   assert.equal(created[0]!.background, true);
   assert.equal(created[0]!.labels?.["paseo-coordinator.role"], "judge");
   assert.match(created[0]!.prompt ?? "", /in Korean/);
+  // 사람이 할 일은 사람의 계정·자격 증명·기기나 바깥 사람이 필요한 일만 뽑는다. 에이전트가 할 수 있는 일은 예로 막는다.
+  const prompt = created[0]!.prompt ?? "";
+  assert.match(prompt, /own account, credentials, device or physical presence/);
+  assert.match(prompt, /set a secret in a cloud console, ask a vendor for an API account, check a build in the app store console/);
+  assert.match(prompt, /"commit the router\.dart change separately from the other changes", "push to origin", "run the test suite again"/);
+  assert.match(prompt, /something the person already told the agent to do/);
+  assert.doesNotMatch(prompt, /"review"/);
   const [judgment] = (await store.read()).judgments;
   assert.equal(judgment!.recommendation, "main 에서 하세요.");
   assert.deepEqual(judgment!.options, ["main", "develop"]);
@@ -950,7 +1007,7 @@ test("a turn that ends with no card is judged by a one-off agent that only makes
 });
 
 test("auto judgment skips sessions with a card and drops a judgment the conversation outran", async () => {
-  const answer = { kind: "review", question: null, recommendation: null, reason: null, needsInput: null, check: "PR 을 열어 보세요.", options: [] };
+  const answer = { kind: "question", question: "PR 을 열까요?", recommendation: "네, 여세요.", reason: null, needsInput: null, options: [] };
   // 멈춘 결정이 있으면 판정하지 않는다. 사람에게 맡긴 일만 뽑는다.
   {
     const { store, created, judge, fake } = await judgeSetup([{ id: "a1", workspaceId: "w1" }], answer);
@@ -973,9 +1030,33 @@ test("auto judgment skips sessions with a card and drops a judgment the conversa
   }
 });
 
+test("a finished-work report does not keep the question finder from judging; a blocked report does", async () => {
+  const answer = { kind: "question", question: "푸시할까요?", recommendation: "푸시하세요.", reason: null, needsInput: null, options: [] };
+  const evidence = [{ basis: "verified" as const, text: "npm test passed" }];
+  // 완료 보고는 카드가 아니다. 보고하고 마지막에 묻는 에이전트의 질문을 놓치지 않는다.
+  {
+    const { store, created, judge, fake } = await judgeSetup([{ id: "a1", workspaceId: "w1" }], answer);
+    await saveReport(store, "a1", where, { status: "done", title: "Done", summary: "Added endpoints", evidence, files: [] });
+    judge.request(fake.paseo, "a1");
+    await judge.idle();
+    assert.equal(created.length, 1);
+    assert.deepEqual((await store.read()).judgments.map((item) => item.kind), ["question"]);
+  }
+  // 막힌 보고는 내 결정 필요의 카드다. 같은 막힘을 질문 카드로 또 만들지 않고, 사람에게 맡긴 일만 뽑는다.
+  {
+    const { store, created, judge, fake } = await judgeSetup([{ id: "a1", workspaceId: "w1" }], answer);
+    await saveReport(store, "a1", where, { status: "blocked", title: "Blocked", summary: "Need the API key", evidence, files: [] });
+    judge.request(fake.paseo, "a1");
+    await judge.idle();
+    assert.equal(created.length, 1);
+    assert.match(created[0]!.prompt ?? "", /list what it handed the person/);
+    assert.equal((await store.read()).judgments.length, 0);
+  }
+});
+
 test("the question finder saves what the agent's last message hands the person, even when another card exists, once per message", async () => {
   const todo = { title: "cron secret 재등록", detail: "DEV 의 GIFTTO_CRON_SECRET 이 파일 값과 달라 sync 가 401 을 냅니다.", command: "supabase secrets set GIFTTO_CRON_SECRET=..." };
-  const answer = { kind: "idle", question: null, recommendation: null, reason: null, needsInput: null, check: null, options: [], todos: [todo] };
+  const answer = { kind: "idle", question: null, recommendation: null, reason: null, needsInput: null, options: [], todos: [todo] };
   const { store, created, judge, fake } = await judgeSetup([{ id: "a1", workspaceId: "w1", status: "running" }], answer);
   fake.timeline.a1 = "아직 필요한 조치: cron secret 재등록";
   await recordDecision(store, "a1", where, { ...base, kind: "api" });
@@ -1031,7 +1112,8 @@ test("the done message reads back with and without a note", () => {
 
 test("a judgment missing the fields of its kind is rejected", () => {
   assert.throws(() => parseJudgment(JSON.stringify({ kind: "question", question: "x" })), /recommendation or needsInput/);
-  assert.throws(() => parseJudgment(JSON.stringify({ kind: "review" })), /needs check/);
+  // '확인할 결과' 판정은 없앴다. 모델이 돌려줘도 받지 않는다.
+  assert.throws(() => parseJudgment(JSON.stringify({ kind: "review", check: "Open the PR" })));
   assert.equal(parseJudgment("```json\n" + JSON.stringify({ kind: "idle" }) + "\n```").kind, "idle");
 });
 
@@ -1192,7 +1274,7 @@ test("a long message is shortened in the middle so its end stays", () => {
 
 
 test("the question finder sees the person's answer and the agent's last message after a long table, not only the table", async () => {
-  const answer = { kind: "idle", question: null, recommendation: null, reason: null, needsInput: null, check: null, options: [] };
+  const answer = { kind: "idle", question: null, recommendation: null, reason: null, needsInput: null, options: [] };
   const { store, created, judge, fake } = await judgeSetup([{ id: "a1", workspaceId: "w1" }], answer);
   // 사람 메시지 뒤로 진행 보고, 하위 에이전트 보고, 3000자가 넘는 표가 이어지고, 질문 창에서 답한 뒤 에이전트가 답을 전했다고 말하고 턴을 끝냈다.
   const table = `[impl-check] 2e 대기: 아래 두 표를 읽고 답해 주세요.\n${"| 1 | Important | frame-shell.tsx | 문제 | 시나리오 | 수정 |\n".repeat(80)}`;

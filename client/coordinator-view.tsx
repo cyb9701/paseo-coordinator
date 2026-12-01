@@ -225,37 +225,17 @@ export function QuestionJudgmentCard({ judgment, ctx }: { judgment: Judgment; ct
   );
 }
 
-/** 코디네이터가 '사람이 확인할 결과'로 판정한 세션. 제목이 확인할 것이고, 확인은 에이전트를 열어서 한다. */
-export function ReviewJudgmentCard({ judgment, ctx }: { judgment: Judgment; ctx: ViewContext }) {
-  const dismissCall = useRpc(judgmentDismissRpc);
-  const dismiss = useMutation({ mutationFn: () => dismissCall({ agentId: judgment.agentId }) });
-  const agent = useCardAgent(judgment.agentId, judgment.workspaceId, judgment.at, ctx);
-  return (
-    <InboxCard head={agentHead("review", judgment.check ?? ctx.t("judgment.kindReview"), agent, { markdown: true })} ctx={ctx}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
-        <CtaButton label={ctx.t("judgment.checked")} tone="primary" disabled={dismiss.isPending || dismiss.isSuccess} theme={ctx.theme} onPress={() => dismiss.mutate()} />
-        <OpenAgentButton agent={agent} ctx={ctx} />
-      </View>
-      <ErrorLine error={dismiss.error} ctx={ctx} />
-    </InboxCard>
-  );
-}
-
 /**
- * 에이전트가 report_work 로 남긴 보고. 코디네이터가 확인하지 못했거나(needsPerson) 아직 확인하지 않은 보고만 여기에 남는다.
- * 확인된 보고는 코디네이터가 닫는다. 제목은 에이전트가 쓴 한 줄 결과이고 보고 내용은 그 아래 본문이다. 제목 없이 남은 예전 보고는
- * 보고 내용을 제목으로 쓰고 본문을 두지 않는다. 코디네이터의 메모는 본문 아래 한 줄이다.
+ * 에이전트가 report_work 로 남긴 보고. 막힌 보고('내 결정 필요')와 코디네이터가 대화와 어긋난다고 본 완료 보고('확인 필요')만 카드가 된다.
+ * 제목은 에이전트가 쓴 한 줄 결과이고 보고 내용은 그 아래 본문이다. 제목 없이 남은 예전 보고는 보고 내용을 제목으로 쓰고 본문을 두지 않는다.
+ * 코디네이터의 메모는 본문 아래 한 줄이다. 막힌 보고는 코디네이터가 검토하지 않으므로 메모가 없다.
  */
 export function ReportCard({ report, ctx }: { report: Report; ctx: ViewContext }) {
   const closeCall = useRpc(reportCloseRpc);
   const close = useMutation({ mutationFn: () => closeCall({ id: report.id }) });
   const agent = useCardAgent(report.agentId, report.workspaceId, report.at, ctx);
   const review = report.review;
-  const verdict = !review
-    ? ctx.t("report.notReviewed")
-    : review.note
-      ? ctx.t("report.needsPerson", { note: review.note })
-      : ctx.t("report.needsPersonNoNote");
+  const verdict = !review ? null : review.note ? ctx.t("report.needsPerson", { note: review.note }) : ctx.t("report.needsPersonNoNote");
   return (
     <InboxCard
       head={agentHead("report", report.title ?? report.summary, agent, {
@@ -268,9 +248,11 @@ export function ReportCard({ report, ctx }: { report: Report; ctx: ViewContext }
       {report.title ? (
         <Markdown source={report.summary} lines={3} ctx={ctx} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} />
       ) : null}
-      <Text selectable style={{ color: review ? ctx.theme.colors.statusWarning : ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
-        {breakSentences(verdict)}
-      </Text>
+      {verdict ? (
+        <Text selectable style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
+          {breakSentences(verdict)}
+        </Text>
+      ) : null}
       <ErrorLine error={close.error} ctx={ctx} />
       <Fold
         ctx={ctx}

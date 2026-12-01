@@ -2,10 +2,10 @@ import type { PluginAgentSnapshot } from "@getpaseo/plugin";
 import { useAgents } from "@getpaseo/plugin/client";
 import type { ReactNode } from "react";
 import { View } from "react-native";
-import type { Decision } from "../shared/model";
-import { forPerson, inboxGroups, oldestFirstBy, questionJudgments, reactionCount, reviewCount } from "./attention";
+import type { Decision, Report } from "../shared/model";
+import { forPerson, inboxGroups, oldestFirstBy, questionJudgments, reactionCount, reviewCount, todoCount } from "./attention";
 import { reviewBadges } from "./card-badges";
-import { CoordinatorBar, QuestionJudgmentCard, ReportCard, ReviewJudgmentCard } from "./coordinator-view";
+import { CoordinatorBar, QuestionJudgmentCard, ReportCard } from "./coordinator-view";
 import { TodoCard } from "./todo-card";
 import { statusOf, useCoordinatorState, useSubagentIds, useWorkspaceStatuses } from "./coordinator-state";
 import { AgentAttention } from "./permission-cards";
@@ -53,8 +53,10 @@ interface Entry {
 }
 
 /**
- * 인박스. 내 결정 필요는 일이 멈춰 사람을 기다리는 것(멈춘 결정, 권한 요청, 질문, 에러)이고 카드에서 바로 답한다.
- * 확인 필요는 에이전트가 기록하고 진행한 결정이라 일은 멈추지 않았다. 워크스페이스마다 몰아서 확인한다.
+ * 인박스. 구역은 세 개다(사용자 결정, 2026-12-01).
+ * - 내 결정 필요: 일이 멈춰 사람을 기다리는 것(멈춘 결정, 권한 요청, 질문, 에러, 막힌 보고). 카드에서 바로 답한다.
+ * - 내가 할 일: 에이전트가 사람에게 맡긴 일. 에이전트는 기다리지 않고 진행하므로 결정과 섞지 않는다.
+ * - 확인 필요: 에이전트가 스스로 정하고 진행한 결정과 코디네이터가 대화와 어긋난다고 본 보고. 사람이 되돌리거나 방향을 바꿀 것만 둔다.
  */
 export function InboxView({ ctx }: { ctx: ViewContext }) {
   const classify = useClassifier();
@@ -62,12 +64,14 @@ export function InboxView({ ctx }: { ctx: ViewContext }) {
   const reacting = useAgents({ hosts: [ctx.hostId], where: (agent) => classify.needsMyDecision(agent), orderBy: oldestFirst });
   const { state: everything } = useCoordinatorState();
   const state = forPerson(everything, useSubagentIds(ctx.hostId));
-  const { stopped, review, checks, reports, todos } = inboxGroups(state);
+  const { stopped, blockedReports, todos, review, needsPersonReports } = inboxGroups(state);
   const stoppedAgents = new Set(stopped.map(([agentId]) => agentId));
   const reactingIds = reacting.map((ref) => ref.id);
   const reactCount = reactionCount(state, reactingIds, directory);
   const questions = state ? questionJudgments(state, new Set(reactingIds)) : [];
+  const myTodoCount = todoCount(state);
   const toReviewCount = reviewCount(state);
+  const reportEntry = (report: Report): Entry => ({ key: `report:${report.id}`, at: report.at, node: <ReportCard key={`report:${report.id}`} report={report} ctx={ctx} /> });
   const blocked = oldestFirstBy<Entry>(
     [
       ...stopped.map(([agentId, decisions]) => ({
@@ -85,18 +89,13 @@ export function InboxView({ ctx }: { ctx: ViewContext }) {
         at: judgment.at,
         node: <QuestionJudgmentCard key={`question:${judgment.agentId}:${judgment.evidenceId}`} judgment={judgment} ctx={ctx} />,
       })),
+      ...blockedReports.map(reportEntry),
     ],
     (entry) => entry.at,
   );
   const toReview = oldestFirstBy<Entry>(
     [
-      ...reports.map((report) => ({ key: `report:${report.id}`, at: report.at, node: <ReportCard key={`report:${report.id}`} report={report} ctx={ctx} /> })),
-      ...todos.map((todo) => ({ key: `todo:${todo.id}`, at: todo.at, node: <TodoCard key={`todo:${todo.id}`} todo={todo} ctx={ctx} /> })),
-      ...checks.map((judgment) => ({
-        key: `check:${judgment.agentId}:${judgment.evidenceId}`,
-        at: judgment.at,
-        node: <ReviewJudgmentCard key={`check:${judgment.agentId}:${judgment.evidenceId}`} judgment={judgment} ctx={ctx} />,
-      })),
+      ...needsPersonReports.map(reportEntry),
       ...review.map(([workspaceId, decisions]) => ({
         key: `review:${workspaceId}`,
         at: oldestAt(decisions),
@@ -112,6 +111,13 @@ export function InboxView({ ctx }: { ctx: ViewContext }) {
         <SectionHeader title={ctx.t("inbox.react")} count={reactCount} hint={ctx.t("inbox.reactHint")} color={ctx.theme.colors.statusDanger} ctx={ctx} />
         {reactCount === 0 ? <Muted text={ctx.t("inbox.nothingBlocked")} ctx={ctx} /> : null}
         {blocked.map((entry) => entry.node)}
+      </View>
+      <View style={{ gap: SPACE.lg }}>
+        <SectionHeader title={ctx.t("inbox.todos")} count={myTodoCount} hint={ctx.t("inbox.todosHint")} color={ctx.theme.colors.statusWarning} ctx={ctx} />
+        {myTodoCount === 0 ? <Muted text={ctx.t("inbox.nothingToDo")} ctx={ctx} /> : null}
+        {todos.map((todo) => (
+          <TodoCard key={`todo:${todo.id}`} todo={todo} ctx={ctx} />
+        ))}
       </View>
       <View style={{ gap: SPACE.lg }}>
         <SectionHeader title={ctx.t("inbox.review")} count={toReviewCount} hint={ctx.t("inbox.reviewHint")} color={ctx.theme.colors.statusWarning} ctx={ctx} />
