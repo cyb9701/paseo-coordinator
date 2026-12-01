@@ -32,7 +32,7 @@ import {
 } from "./permissions";
 import { AnswerRow, type CardKind, type CardTopProps, InboxCard } from "./project-chip";
 import { Markdown } from "./markdown-view";
-import { SummaryBlock } from "./summary-view";
+import { BackgroundBlock } from "./summary-view";
 import { CodeBox, CtaButton, ErrorLine, Fold, SPACE, TextBox, type ViewContext, RADIUS, lineHeight } from "./ui";
 
 export interface CardAgent {
@@ -284,7 +284,8 @@ export function PermissionBody({ request, agent, ctx }: { request: PermissionReq
 }
 
 /**
- * 실패한 턴. 제목은 요약의 할 일, 없으면 에러 원문의 첫 줄이다. 원문 전체와 앞뒤 상황은 접어 둔다.
+ * 실패한 턴. 제목은 요약의 할 일, 없으면 에러 원문의 첫 줄이다. 그 아래 멈춘 결정 카드와 같은 배경(출처가 붙은 두세 줄)을 둔다.
+ * 원문 전체는 접어 둔다.
  * 요청 한도나 네트워크처럼 다시 하면 풀리는 에러가 많아, 칸을 비우고 누르면 이어서 하라고 보낸다. 다른 지시를 쓰면 그 글을 보낸다.
  */
 function ErrorCard({ message, agent, ctx }: { message: string | null; agent: CardAgent; ctx: ViewContext }) {
@@ -294,13 +295,10 @@ function ErrorCard({ message, agent, ctx }: { message: string | null; agent: Car
   const [note, setNote] = useState("");
   const photos = usePhotos();
   const current = summaryForError(state, agent.agentId, agent.since);
-  const before = current?.status === "done" ? (current.result?.before ?? null) : null;
   const title = errorHeadline(current, message) ?? ctx.t("permission.errorNoMessage");
   return (
     <InboxCard head={agentHead("error", title, agent)} ctx={ctx}>
-      {before ? (
-        <Markdown source={before} lines={2} ctx={ctx} style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} />
-      ) : null}
+      <BackgroundBlock summary={current} agentId={agent.agentId} ctx={ctx} />
       <PhotoComposer draft={photos} ctx={ctx}>
         <AnswerRow
           ctx={ctx}
@@ -325,10 +323,7 @@ function ErrorCard({ message, agent, ctx }: { message: string | null; agent: Car
       <Fold
         ctx={ctx}
         leading={<OpenAgentButton agent={agent} ctx={ctx} />}
-        items={[
-          { label: ctx.t("errorCard.raw"), content: <CodeBox text={message ?? ctx.t("permission.errorNoMessage")} ctx={ctx} maxHeight={200} /> },
-          { label: ctx.t("stopped.context"), content: <SummaryBlock summary={current} agentId={agent.agentId} ctx={ctx} /> },
-        ]}
+        items={[{ label: ctx.t("errorCard.raw"), content: <CodeBox text={message ?? ctx.t("permission.errorNoMessage")} ctx={ctx} maxHeight={200} /> }]}
       />
     </InboxCard>
   );

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { MessageImage } from "../shared/images";
 import { type Ask, type Decision, answerDecisionsRpc, askAgentRpc, composeAnswer, decisionTitle } from "../shared/model";
-import { decisionBadges, summaryBadges } from "./card-badges";
+import { decisionBadges } from "./card-badges";
 import { asksForStopped, handedOver, summaryForStopped } from "./card-summaries";
 import { AttachButton, InstructionBox, PhotoComposer, PhotoCount, usePhotos } from "./composer";
 import { useCoordinatorState } from "./coordinator-state";
@@ -14,7 +14,7 @@ import { usePending } from "./pending-store";
 import { AnswerRow, Badges, InboxCard } from "./project-chip";
 import { Markdown } from "./markdown-view";
 import { toAgentRef } from "./refs";
-import { SummaryBlock } from "./summary-view";
+import { BackgroundBlock } from "./summary-view";
 import { formatAgo } from "./time";
 import { CtaButton, ErrorLine, ExpandableText, Fold, Muted, RADIUS, SPACE, TextBox, type ViewContext, lineHeight } from "./ui";
 
@@ -175,7 +175,7 @@ export function StoppedCard({ agentId, decisions, ctx }: { agentId: string; deci
     <InboxCard
       head={agentHead("decision", headline(decisions, ready?.ask ?? null, ctx), cardAgent, {
         extra: ctx.t("kinds.decision", { count: decisions.length }),
-        badges: [...summaryBadges(covering), ...decisionBadges(decisions)],
+        badges: decisionBadges(decisions),
         markdown: true,
       })}
       ctx={ctx}
@@ -237,7 +237,7 @@ export function StoppedCard({ agentId, decisions, ctx }: { agentId: string; deci
           </>
         }
         items={[
-          { label: ctx.t("stopped.context"), content: <SummaryBlock summary={covering} agentId={agentId} ctx={ctx} /> },
+          { label: ctx.t("stopped.context"), content: <BackgroundBlock summary={covering} agentId={agentId} ctx={ctx} /> },
           {
             label: ctx.t("stopped.evidence"),
             count: decisions.length,

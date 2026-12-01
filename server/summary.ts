@@ -182,7 +182,8 @@ export class Summarizer {
     const lastAgent = [...exchanges].reverse().find((item) => item.role === "agent");
     const errors = exchanges.filter((item) => item.role === "error").slice(-2);
     const earlier = state.decisions.filter((item) => item.workspaceId === workspaceId && item.status !== "waiting").slice(-15);
-    const names = new Map((await this.directory.list(paseo).catch(() => [])).map((item) => [item.id, item.title ?? item.name]));
+    // 다른 워크스페이스와 겹치는 파일과 PR 체크는 넣지 않는다. 카드가 그것을 모델 없이 기록에서 바로 보이므로(놓치면 안 되는 것),
+    // 모델에게 주면 배경에 같은 말을 다시 쓰거나 기록과 다르게 옮긴다(사용자 결정, 2026-12-01).
     const sections = [
       // 앱 언어를 한 번도 듣지 못했으면 영어로 가정하지 않고 사람이 에이전트에게 쓴 언어를 따른다.
       `Write every field in ${language === "ko" ? "Korean" : language === "en" ? "English" : "the language the person writes to the agent in"}. Keep code identifiers, file paths and commands as they are.`,
@@ -199,12 +200,6 @@ export class Summarizer {
         ? `Earlier decisions in this workspace:\n${earlier.map((item) => `- #${item.number} [${item.status}] ${clip(item.decision, 200)}`).join("\n")}`
         : "",
       status?.changedFiles.length ? `Changed files (${status.changedFiles.length}): ${status.changedFiles.slice(0, 50).join(", ")}` : "",
-      status?.overlaps.length
-        ? `Files also changed in other workspaces of the same project:\n${status.overlaps.map((item) => `- ${names.get(item.workspaceId) ?? item.workspaceId}: ${item.files.slice(0, 20).join(", ")}`).join("\n")}`
-        : "",
-      status?.pullRequest
-        ? `Pull request #${status.pullRequest.number}: ${status.pullRequest.state}, checks ${status.pullRequest.checks ?? "unknown"}, mergeable ${status.pullRequest.mergeable ?? "unknown"}`
-        : "",
     ].filter(Boolean);
     return `${SUMMARY_INSTRUCTIONS}\n\n${sections.join("\n\n")}`;
   }
@@ -280,10 +275,18 @@ export function parseResult(text: string | null) {
   return summaryResultSchema.parse(JSON.parse(body.slice(start, end + 1)));
 }
 
-const SUMMARY_INSTRUCTIONS = `You prepare a briefing for a person who oversees many coding agents and must now decide or check something in one of them. They have not been watching this agent. Use only the material below; do not guess beyond it, and say when something is unknown.
+/**
+ * 요약 모델은 카드 제목과 배경 두세 줄만 쓴다. 배경 줄마다 출처를 붙이고, 자료에 없는 것은 짐작하지 않고 알 수 없다고 쓴다.
+ * 선택지마다 뒤에 일어날 일은 모델이 지어 쓰면 안 되고, 주의할 것(가정, 되돌리기 어려움, 겹치는 파일, 실패한 체크)은 카드가 기록에서
+ * 모델 없이 만든다(사용자 결정, 2026-12-01). 예전에는 after·watchOut 을 쓰게 해서 결정 하나에 주의만 여덟 줄이 붙었다.
+ */
+const SUMMARY_INSTRUCTIONS = `You prepare a briefing for a person who oversees many coding agents and must now decide or check something in one of them. They have not been watching this agent and read your lines at a glance. Use only the material below. Never guess: when the material does not say something the person needs, say that it is unknown.
 
 Return JSON with:
-- before: what led here, in 2-4 sentences: what was asked, what the agent has done so far, and earlier decisions that matter.
-- ask: the card title: what the person must decide or check now, in one sentence of at most about 80 characters. The card already shows each decision, the agent's question and its options right below the title, so name what is being decided and refer to decisions by number (such as #12); do not restate what a decision proposes or list the options (the options go in after).
-- after: one item per option or outcome: what happens next if the person picks it.
-- watchOut: things they must not miss: assumptions the agent did not verify, files also changed in other workspaces, failing checks, work that is hard to undo. Empty when there is nothing.`;
+- ask: the card title: what the person must decide or check now, in one sentence of at most about 80 characters. The card shows the agent's question and its options word for word right below the title, so name what is being decided and refer to decisions by number (such as #12); do not restate what a decision proposes or list the options.
+- background: 2 or 3 lines on what led here, each one short sentence of at most about 100 characters: what the person asked, what the agent has done, and earlier decisions that matter. Give every line the one source it comes from:
+  - "request": the person's own messages, including the [bracketed] actions and the answers they picked in the agent's question window.
+  - "decision": a recorded decision, waiting or earlier; put its number in decision.
+  - "conversation": the agent's messages or errors.
+  - "unknown": something the person needs to know that the material does not say; write that it is unknown instead of guessing.
+  Set decision to null unless the source is "decision". Do not write what happens after each option, and do not list assumptions, work that is hard to undo, files changed in other workspaces or failing checks: the card shows those from the records.`;

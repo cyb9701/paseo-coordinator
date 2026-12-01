@@ -71,7 +71,7 @@ function fakePaseo(options: { status?: Record<string, string>; workspaces?: unkn
       create: async (input: { prompt?: string; config?: { modeId?: string }; cwd?: string }) => {
         created.push(input);
         return {
-          waitForFinish: async () => ({ status: "idle", error: null, lastMessage: JSON.stringify({ before: "b", ask: "a", after: [], watchOut: [] }) }),
+          waitForFinish: async () => ({ status: "idle", error: null, lastMessage: JSON.stringify({ background: [{ text: "Asked for delete endpoints", source: "request", decision: null }], ask: "a" }) }),
           archive: async () => ({ archivedAt: "now" }),
         };
       },
@@ -333,8 +333,30 @@ test("ask first: an answer is only what the agent wrote after the question reach
 });
 
 test("summary JSON is parsed even inside a code block", () => {
-  assert.deepEqual(parseResult('```json\n{"before":"b","ask":"a"}\n```'), { before: "b", ask: "a", after: [], watchOut: [] });
+  assert.deepEqual(parseResult('```json\n{"ask":"a","background":[{"text":"t","source":"decision","decision":3}]}\n```'), {
+    ask: "a",
+    background: [{ text: "t", source: "decision", decision: 3 }],
+  });
+  // 결정 번호를 빠뜨린 줄도 받는다. 번호 하나 때문에 요약 전체를 버리지 않는다.
+  assert.deepEqual(parseResult('{"ask":"a","background":[{"text":"t","source":"unknown"}]}').background, [{ text: "t", source: "unknown", decision: null }]);
   assert.throws(() => parseResult("no json"), /did not return JSON/);
+});
+
+test("the summary model is asked for a title and sourced background lines only, never per-option outcomes or cautions", async () => {
+  const store = await tempStore();
+  const { paseo, created } = fakePaseo();
+  const values = { projectIds: ["p1"], summary: { enabled: true, model: "claude/claude-haiku-5-5", effort: null }, coordinator: { model: "claude/claude-sonnet-5-5", effort: null }, outputLanguage: "auto" as const };
+  const directory = new WorkspaceDirectory();
+  const summarizer = new Summarizer(store, async () => values, directory, new WorkspaceStatusReader(directory), new CoordinatorHome(store, directory, await mkdtemp(join(tmpdir(), "coord-home-"))));
+  await recordDecision(store, "a1", where, { ...base, kind: "api" });
+  summarizer.request(paseo, "a1", "w1", "decision", "en");
+  await waitFor(async () => (await store.read()).summaries[0]?.status === "done");
+  const input = created[0] as unknown as { prompt: string; outputSchema: { properties: Record<string, { items?: { properties: Record<string, { enum?: string[] }> } }> } };
+  assert.deepEqual(Object.keys(input.outputSchema.properties).sort(), ["ask", "background"]);
+  assert.deepEqual(input.outputSchema.properties.background!.items!.properties.source!.enum, ["request", "decision", "conversation", "unknown"]);
+  assert.match(input.prompt, /instead of guessing/);
+  assert.doesNotMatch(input.prompt, /watchOut|after:|Pull request #|also changed in other workspaces/i);
+  assert.deepEqual((await store.read()).summaries[0]!.result, { background: [{ text: "Asked for delete endpoints", source: "request", decision: null }], ask: "a" });
 });
 
 test("one summary covers the stopped decisions of a turn; nothing new means no second summary", async () => {
@@ -856,6 +878,24 @@ test("reports: the coordinator reviews only finished work, needsPerson ones go t
   await actions.closeReport(r3!.id);
   assert.deepEqual(needsPersonReports(await store.read()), []);
   assert.deepEqual(blockedReports(await store.read()), []);
+});
+
+test("a state file with summaries of the old shape still loads; their before, after and watch-out are dropped", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "coord-legacy-"));
+  const old = { id: "s1", agentId: "a1", workspaceId: "w1", trigger: "decision", decisionIds: ["d1"], status: "done", at: "t", error: null };
+  const saved = {
+    version: 1,
+    seq: 2,
+    summaries: [
+      { ...old, result: { before: "What led here", ask: "Decide #1", after: ["If yes, ..."], watchOut: ["#1 rests on an assumption"] } },
+      { ...old, id: "s2", status: "failed", result: null, error: "timeout" },
+    ],
+  };
+  await writeFile(join(directory, "state.json"), JSON.stringify(saved), "utf8");
+  const state = await new StateStore(directory).read();
+  assert.deepEqual(state.summaries.map((item) => item.result), [{ background: [], ask: "Decide #1" }, null]);
+  assert.equal(state.seq, 2);
+  assert.deepEqual((await readdir(directory)).filter((name) => name.startsWith("state.json.bad")), []);
 });
 
 test("a state file with judgments of the removed review kind still loads, without them", async () => {

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { EMPTY_STATE, type CoordinatorState, type Decision, type Report, type Todo, type WorkRequest, type WorkspaceStatus, latestReport } from "../shared/model";
 import { lastAssistantText, previewBucket } from "../client/agent-preview";
 import { attentionCards, classifierFor, factsOf, forPerson, inboxCount, inboxGroups, oldestFirstBy, reactionCount, reviewCount, sameFacts, sidebarCount, suggestionCount, toDirectory, todoCount } from "../client/attention";
-import { decisionBadges, reportBadges, reviewBadges, summaryBadges } from "../client/card-badges";
+import { decisionBadges, reportBadges, reviewBadges } from "../client/card-badges";
 import { boardCells, indexDecisions, pullRequestState, rowColumn, signals, sortRows, unexplainedFiles } from "../client/board";
 import { asksForStopped, errorHeadline, handedOver, summaryForError, summaryForStopped } from "../client/card-summaries";
 import { toAgentRef, toWorkspaceRef } from "../client/refs";
@@ -351,7 +351,7 @@ test("destructive commands get flagged even behind sudo, pipes and env vars; ord
 });
 
 test("error card title: the summary's ask, else the first line of the error cut to 160 characters", () => {
-  const summary = { id: "s1", agentId: "a1", workspaceId: "w1", trigger: "error" as const, decisionIds: [], status: "done" as const, at: "now", result: { before: "b", ask: " Retry the test. ", after: [], watchOut: [] }, error: null };
+  const summary = { id: "s1", agentId: "a1", workspaceId: "w1", trigger: "error" as const, decisionIds: [], status: "done" as const, at: "now", result: { background: [], ask: " Retry the test. " }, error: null };
   assert.equal(errorHeadline(summary, "API Error: 429"), "Retry the test.");
   assert.equal(errorHeadline({ ...summary, status: "running", result: null }, "\n  API Error: 429\n{json}"), "API Error: 429");
   assert.equal(errorHeadline(null, "x".repeat(200))?.length, 160);
@@ -377,7 +377,7 @@ test("the waiting time of a permission or error card is when the agent started w
   assert.equal(toDirectory(new Map([["a2", idle]])).since.has("a2"), false);
 });
 
-test("risk badges: assumption, hard or impossible to undo, summary cautions, blocked or unconfirmed reports", () => {
+test("risk badges: assumption, hard or impossible to undo, blocked or unconfirmed reports", () => {
   const assumed = decision({ evidence: [{ basis: "assumption", text: "a" }] });
   const costly = decision({ reversible: "costly" });
   const never = decision({ reversible: "irreversible" });
@@ -386,9 +386,6 @@ test("risk badges: assumption, hard or impossible to undo, summary cautions, blo
   // 되돌릴 수 없음이 있으면 되돌리기 어려움은 겹쳐 달지 않는다.
   assert.deepEqual(decisionBadges([costly, never]).map((item) => item.key), ["irreversible"]);
   assert.deepEqual(reviewBadges([assumed, decision({ restsOnAssumption: true }), decision({})]), [{ key: "assumptionCount", tone: "warning", count: 2 }]);
-  const summary = { id: "s1", agentId: "a1", workspaceId: "w1", trigger: "decision" as const, decisionIds: [], status: "done" as const, at: "now", result: { before: "b", ask: "a", after: [], watchOut: ["overlap", "assumption"] }, error: null };
-  assert.deepEqual(summaryBadges(summary), [{ key: "watchOut", tone: "warning", count: 2 }]);
-  assert.deepEqual(summaryBadges({ ...summary, status: "running" }), []);
   const report = { id: "r1", agentId: "a1", workspaceId: "w1", projectId: "p1", at: "now", status: "done" as const, title: null, summary: "s", evidence: [{ basis: "verified" as const, text: "t" }], files: [], review: null, closed: false, callId: null };
   assert.deepEqual(reportBadges(report), []);
   assert.deepEqual(reportBadges({ ...report, status: "blocked", review: { verdict: "needsPerson", note: null, at: "now" } }).map((item) => item.key), ["blocked", "unverified"]);

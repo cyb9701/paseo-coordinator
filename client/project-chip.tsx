@@ -58,8 +58,6 @@ function KindLabel({ kind, color, ctx }: { kind: CardKind; color: string; ctx: V
 export function badgeLabel(badge: BadgeSpec, ctx: ViewContext): string {
   const count = badge.count ?? 0;
   switch (badge.key) {
-    case "watchOut":
-      return ctx.t("badge.watchOut", { count });
     case "assumptionCount":
       return ctx.t("badge.assumptionCount", { count });
     default:
