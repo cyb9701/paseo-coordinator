@@ -1,4 +1,4 @@
-import type { Decision, PullRequest, WorkspaceStatus } from "../shared/model";
+import { type Decision, type PullRequest, type WorkspaceStatus, isOpenPullRequest } from "../shared/model";
 import { COLUMN_KEYS, type ColumnKey } from "./agent-state";
 
 export interface DecisionIndex {
@@ -26,10 +26,6 @@ export function unexplainedFiles(status: WorkspaceStatus | null, decisions: read
   // 답을 기다리는 결정은 아직 구현되지 않았다. 그 파일이 바뀌었다면 결정이 설명하는 변경이 아니다.
   const covered = new Set(decisions.filter((item) => item.status !== "dropped" && item.status !== "waiting").flatMap((item) => item.files));
   return status.changedFiles.filter((file) => !covered.has(file));
-}
-
-export function isOpenPullRequest(pr: Pick<PullRequest, "isMerged" | "state"> | null | undefined): boolean {
-  return Boolean(pr && !pr.isMerged && pr.state.toLowerCase() === "open");
 }
 
 /** PR 상태 칩의 종류. 머지 > 닫힘 > 초안 > 열림 순서다. 닫힌 초안을 '초안'으로 보이면 아직 진행 중인 것처럼 읽힌다. */

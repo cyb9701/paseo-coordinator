@@ -116,9 +116,10 @@ export default function contribute(server: PluginServerContext) {
     });
     if (!found) return request;
     // 다른 에이전트가 띄운 하위 에이전트에는 도구와 지침을 붙이지 않는다. 하위 에이전트의 질문과 결정은 부모가 처리하고 인박스에는 부모의
-    // 내용만 올린다. 세션 열기 요청에는 부모가 없어서 에이전트를 읽어 본다.
+    // 내용만 올린다. 세션 열기 요청에는 보통 부모가 없어서, 요청에 없을 때만 에이전트를 읽어 본다.
+    if (parentOf(request)) return request;
     const opened = await paseo.agents.ref(request.agentId).refresh().catch(() => null);
-    if (parentOf(request) || (opened && parentOf(opened.agent))) return request;
+    if (opened && parentOf(opened.agent)) return request;
     return {
       ...request,
       tools: [...request.tools, ...tools],

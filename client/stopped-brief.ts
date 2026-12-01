@@ -1,5 +1,5 @@
 import { type Decision, type WorkspaceStatus, decisionTitle } from "../shared/model";
-import { isOpenPullRequest } from "./board";
+import { isOpenPullRequest } from "../shared/model";
 
 /**
  * 멈춘 결정 카드의 '놓치면 안 되는 것' 한 줄. 모델 없이 기록된 것(결정 기록, git, Paseo 의 PR 상태)으로만 만든다. 예전에는 요약 모델이

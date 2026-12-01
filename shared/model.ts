@@ -564,6 +564,11 @@ export const pullRequestSchema = z.object({
 });
 export type PullRequest = z.output<typeof pullRequestSchema>;
 
+/** 머지되지 않은 열린 PR. 서버는 diff 기준 브랜치를 고르고, 화면은 실패한 체크와 충돌을 표시할 때 쓴다. */
+export function isOpenPullRequest(pr: Pick<PullRequest, "isMerged" | "state"> | null | undefined): boolean {
+  return Boolean(pr && !pr.isMerged && pr.state.toLowerCase() === "open");
+}
+
 export const workspaceStatusSchema = z.object({
   workspaceId: z.string(),
   projectId: z.string(),

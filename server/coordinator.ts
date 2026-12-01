@@ -20,10 +20,10 @@ import type { WorkspaceDirectory } from "./workspaces";
 
 const COORDINATOR = "coordinator";
 
-/** 대화 한 턴에서 대화 세션에 주는 최대 글자 수. 긴 에이전트 응답이 컨텍스트를 다 채우지 않게 한다. 턴마다 도는 코디네이터와 같은 값이다. */
-const TURN_CLIP = 3000;
-/** 읽히는 최근 대화 수. 턴마다 도는 코디네이터가 읽는 수와 같아야, 판정이 본 대화를 대화 세션이 그대로 보인다. */
-const TURNS = 12;
+/** 대화 한 턴에서 대화 세션에 주는 최대 글자 수. 긴 에이전트 응답이 컨텍스트를 다 채우지 않게 한다. 턴마다 도는 코디네이터(judge.ts)도 이 값을 쓴다. */
+export const TURN_CLIP = 3000;
+/** 읽히는 최근 대화 수. 턴마다 도는 코디네이터(judge.ts)도 이 값을 써서, 판정이 본 대화를 대화 세션이 그대로 보인다. */
+export const TURNS = 12;
 /** 기록을 읽을 때 종류마다 보이는 최근 건수. 워크스페이스 하나의 기록이 대화 세션의 컨텍스트를 다 채우지 않게 한다. */
 const RECORDS = { reports: 20, facts: 20, todos: 20, decisions: 30 } as const;
 

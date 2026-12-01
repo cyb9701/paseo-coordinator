@@ -26,6 +26,7 @@ import { WorkspaceStatusReader } from "../server/workspace-status";
 import { WorkspaceDirectory } from "../server/workspaces";
 import { type Exchange, clipMiddle, exchangesOf, promptTurn, withQuestionWindows } from "../server/timeline";
 import { rememberQuestionWindow, resolveQuestionWindow } from "../server/question-windows";
+import { Slots } from "../server/slots";
 
 const base: DecisionInput = {
   title: "Tests in test/",
@@ -2077,4 +2078,30 @@ test("a state file with facts from the removed answer_fact and an old digest sti
   assert.equal(state.todos.length, 1);
   assert.equal(state.seq, 4);
   assert.deepEqual((await readdir(directory)).filter((name) => name.startsWith("state.json.bad")), []);
+});
+
+test("hidden runs: at most two at once, a freed slot goes to the oldest waiter, and a second release does nothing", async () => {
+  const slots = new Slots(2);
+  let active = 0;
+  let peak = 0;
+  const started: number[] = [];
+  await Promise.all(
+    [1, 2, 3, 4, 5].map(async (n) => {
+      const release = await slots.take();
+      active += 1;
+      peak = Math.max(peak, active);
+      started.push(n);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active -= 1;
+      release();
+      release();
+    }),
+  );
+  assert.equal(peak, 2);
+  assert.deepEqual(started, [1, 2, 3, 4, 5]);
+  // 모두 놓은 뒤에는 다시 두 자리가 바로 난다.
+  const a = await slots.take();
+  const b = await slots.take();
+  a();
+  b();
 });

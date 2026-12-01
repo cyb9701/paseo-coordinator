@@ -12,11 +12,12 @@ import {
   todoInputSchema,
 } from "../shared/model";
 import { type CoordinatorSettings, type Language, outputLanguage } from "../shared/settings";
-import { type CoordinatorDeps, type CoordinatorHome, type Managed, evidenceId, managedSessions, readTurns, waitingOnPerson } from "./coordinator";
+import { type CoordinatorDeps, type CoordinatorHome, type Managed, TURN_CLIP, TURNS, evidenceId, managedSessions, readTurns, waitingOnPerson } from "./coordinator";
 import { saveTodo } from "./agent-tools";
 import { type FactWorkspace, factWorkspace, readFact } from "./facts";
 import { AgentGoneError } from "./outbox";
 import type { PaseoApi } from "./paseo-api";
+import { Slots } from "./slots";
 import { nextId } from "./store";
 import { ROLE_LABEL, SUMMARIZER_BLOCKED_TOOLS } from "./summary";
 import { type Exchange, mergeRuns, promptTurn, recentExchanges } from "./timeline";
@@ -27,8 +28,6 @@ export const JUDGE = "judge";
 const TIMEOUT_MS = 3 * 60_000;
 /** 동시에 도는 실행 수. 에이전트 여럿이 한꺼번에 턴을 끝내거나 세션 점검이 돌아도 코디네이터 에이전트가 줄줄이 뜨지 않게 한다. */
 const MAX_PARALLEL = 2;
-const TURNS = 12;
-const TURN_CLIP = 3000;
 /** 검토할 보고에서 프롬프트에 적는 파일 수. 보고는 파일을 60개까지 받지만 대조에는 앞쪽 몇 개로 충분하다. */
 const REPORT_FILES = 40;
 
@@ -226,8 +225,7 @@ export class AutoJudge {
   private readonly read = new Set<string>();
   /** 에이전트마다 마지막으로 끝난 턴의 시각. 다시 돌 때는 가장 늦은 턴을 본다. */
   private readonly endedAt = new Map<string, string>();
-  private active = 0;
-  private readonly waitingForSlot: (() => void)[] = [];
+  private readonly slots = new Slots(MAX_PARALLEL);
   /** 세션 점검이 도는 중인지. 화면은 상태의 progress 로 버튼을 막지만, 다른 기기에서 누를 수 있어서 서버에서도 막는다. */
   private checking = false;
 
@@ -342,15 +340,6 @@ export class AutoJudge {
     });
   }
 
-  private async slot(): Promise<() => void> {
-    if (this.active >= MAX_PARALLEL) await new Promise<void>((resolve) => this.waitingForSlot.push(resolve));
-    this.active += 1;
-    return () => {
-      this.active -= 1;
-      this.waitingForSlot.shift()?.();
-    };
-  }
-
   private async run(paseo: PaseoApi, agentId: string, plan: Plan): Promise<void> {
     const settings = await this.deps.readSettings();
     const state = await this.deps.store.read();
@@ -373,7 +362,7 @@ export class AutoJudge {
     if (!judging && !extracting && !report) return;
     const task: Task = { judging, todos: extracting, report };
     const evidence = evidenceId(turns);
-    const release = await this.slot();
+    const release = await this.slots.take();
     try {
       const language = outputLanguage(settings, await this.appLanguage());
       const listed = state.todos.filter((item) => item.agentId === agentId && item.status === "open").map((item) => item.title);

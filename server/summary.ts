@@ -5,6 +5,7 @@ import { type CoordinatorSettings, type Language, outputLanguage } from "../shar
 import { type CoordinatorState, type Decision, type Summary, summaryResultSchema } from "../shared/model";
 import type { PaseoApi } from "./paseo-api";
 import type { CoordinatorHome } from "./coordinator";
+import { Slots } from "./slots";
 import { type StateStore, nextId } from "./store";
 import { clipMiddle, mergeRuns, promptTurn, recentExchanges } from "./timeline";
 import type { WorkspaceStatusReader } from "./workspace-status";
@@ -54,8 +55,7 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 export class Summarizer {
   private readonly running = new Map<string, Promise<void>>();
   private readonly again = new Map<string, { trigger: Summary["trigger"]; language: Language | null }>();
-  private active = 0;
-  private readonly waitingForSlot: (() => void)[] = [];
+  private readonly slots = new Slots(MAX_PARALLEL);
 
   constructor(
     private readonly store: StateStore,
@@ -108,15 +108,6 @@ export class Summarizer {
     this.request(paseo, agentId, workspaceId, "error", language);
   }
 
-  private async slot(): Promise<() => void> {
-    if (this.active >= MAX_PARALLEL) await new Promise<void>((resolve) => this.waitingForSlot.push(resolve));
-    this.active += 1;
-    return () => {
-      this.active -= 1;
-      this.waitingForSlot.shift()?.();
-    };
-  }
-
   private async run(paseo: PaseoApi, agentId: string, workspaceId: string, trigger: Summary["trigger"], language: Language | null) {
     const settings = await this.readSettings();
     const state = await this.store.read();
@@ -141,12 +132,12 @@ export class Summarizer {
         state: { ...current, summaries: current.summaries.map((item) => (item.id === id ? { ...item, ...patch } : item)) },
         result: undefined,
       }));
-    const release = await this.slot();
+    const release = await this.slots.take();
     try {
       // 에이전트 생성이 응답하지 않아도 요약이 running 으로 남지 않게 전체에 시간 제한을 둔다.
       const result = await withTimeout(
         (async () =>
-          this.ask(paseo, settings, await this.material(paseo, state, agentId, workspaceId, waiting, trigger, outputLanguage(settings, language)), language))(),
+          this.ask(paseo, settings, await this.material(paseo, settings, state, agentId, workspaceId, waiting, trigger, outputLanguage(settings, language)), language))(),
         TIMEOUT_MS + 60_000,
       );
       await finish({ status: "done", result });
@@ -159,6 +150,7 @@ export class Summarizer {
 
   private async material(
     paseo: PaseoApi,
+    settings: CoordinatorSettings,
     state: CoordinatorState,
     agentId: string,
     workspaceId: string,
@@ -172,7 +164,7 @@ export class Summarizer {
       paseo.agents.ref(agentId).refresh().catch(() => null),
     ]);
     // 보드와 같은 묶음(지켜보는 프로젝트 전체)으로 읽어 캐시를 함께 쓴다. 한 프로젝트만 읽으면 git 을 한 번 더 돌린다.
-    const statuses = entry ? await this.statuses.read(paseo, settingsProjects(await this.readSettings().catch(() => null), entry.projectId)).catch(() => []) : [];
+    const statuses = entry ? await this.statuses.read(paseo, settingsProjects(settings, entry.projectId)).catch(() => []) : [];
     const status = statuses.find((item) => item.workspaceId === workspaceId);
     // 플러그인이 사람 대신 보낸 메시지도 사람 메시지로 남는다. 원문은 길고 에이전트용이라, 사람이 한 일만 한 줄로 줄여 넣는다.
     // 질문 창에서 고른 답도 사람이 한 일이다. 빼면 요약이 "에이전트가 묻고 기다린다"고 쓴다. 맨 앞 줄은 처음 맡긴 일이라 사람 메시지에서 고른다.

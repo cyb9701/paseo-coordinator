@@ -1,5 +1,5 @@
 import { codedMessage } from "../shared/errors";
-import type { PullRequest, WorkspaceStatus } from "../shared/model";
+import { type PullRequest, type WorkspaceStatus, isOpenPullRequest } from "../shared/model";
 import { baseCommit, changedFiles, fileDiff, mapLimited } from "./git";
 import type { PaseoApi } from "./paseo-api";
 import { type WorkspaceDirectory, type WorkspaceEntry, workspaceDirectoryPath } from "./workspaces";
@@ -11,7 +11,7 @@ const GIT_LANES = 4;
 
 function prBase(entry: WorkspaceEntry): string | null {
   const pr = entry.githubRuntime?.pullRequest;
-  return pr && !pr.isMerged && pr.state.toLowerCase() === "open" ? pr.baseRefName : null;
+  return pr && isOpenPullRequest(pr) ? pr.baseRefName : null;
 }
 
 export function pullRequestOf(entry: WorkspaceEntry): PullRequest | null {
