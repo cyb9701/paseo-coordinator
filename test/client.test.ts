@@ -276,6 +276,9 @@ test("card preview: the last assistant reply on one line, and a running agent re
     ],
   } as unknown as Parameters<typeof lastAssistantText>[0];
   assert.equal(lastAssistantText(page), "last reply");
+  // 접힌 글처럼 Markdown 기호 없이 한 줄로 잇는다.
+  const markdown = { error: null, entries: [{ item: { type: "assistant_message", text: "Done, **3 tests** pass.\n\n- `src/server.js`: routes\n\n| a | b |\n| - | - |\n| 1 | 2 |" } }] } as unknown as typeof page;
+  assert.equal(lastAssistantText(markdown), "Done, 3 tests pass. • src/server.js: routes a · b 1 · 2");
   assert.equal(lastAssistantText({ ...page, error: "gone" } as typeof page), null);
   assert.equal(previewBucket("2026-11-27T10:00:01Z", true), previewBucket("2026-11-27T10:00:29Z", true));
   assert.equal(previewBucket("2026-11-27T10:00:01Z", false), "2026-11-27T10:00:01Z");
