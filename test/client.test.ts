@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_STATE, type CoordinatorState, type Decision, type Report, type Todo, type WorkRequest, type WorkspaceStatus, latestReport } from "../shared/model";
 import { lastAssistantText, previewBucket } from "../client/agent-preview";
-import { attentionCards, classifierFor, factsOf, forPerson, inboxCount, inboxGroups, oldestFirstBy, reactionCount, reviewCount, sameFacts, sidebarCount, suggestionCount, toDirectory, todoCount } from "../client/attention";
+import { answeredFacts, attentionCards, classifierFor, factsOf, forPerson, inboxCount, inboxGroups, oldestFirstBy, reactionCount, reviewCount, sameFacts, sidebarCount, suggestionCount, toDirectory, todoCount } from "../client/attention";
 import { decisionBadges, reportBadges, reviewBadges, summaryBadges } from "../client/card-badges";
 import { boardCells, indexDecisions, pullRequestState, rowColumn, signals, sortRows, unexplainedFiles } from "../client/board";
 import { asksForStopped, errorHeadline, handedOver, summaryForError, summaryForStopped } from "../client/card-summaries";
@@ -416,6 +416,26 @@ test("counts: the inbox tab adds my decisions, my tasks and what to review, and 
   assert.equal(suggestionCount(state), 2);
   assert.equal(sidebarCount(state, ["a3"], directory), 9);
   assert.equal(sidebarCount(null, [], directoryOf({})), 0);
+});
+
+test("facts answered for the person are listed newest first, at most five, and never counted", () => {
+  const fact = (index: number) => ({
+    id: `f${index}`,
+    agentId: "a1",
+    workspaceId: "w1",
+    target: { kind: "branch" as const, workspaceId: "w2" },
+    text: `answer ${index}`,
+    at: `2026-12-01T03:0${index}:00.000Z`,
+  });
+  const state = stateWith({ facts: [1, 7, 3, 5, 2, 6].map(fact) });
+  assert.deepEqual(answeredFacts(state).map((item) => item.id), ["f7", "f6", "f5", "f3", "f2"]);
+  assert.deepEqual(answeredFacts(null), []);
+  const directory = directoryOf({});
+  assert.equal(reactionCount(state, [], directory), 0);
+  assert.equal(todoCount(state), 0);
+  assert.equal(reviewCount(state), 0);
+  assert.equal(inboxCount(state, [], directory), 0);
+  assert.equal(sidebarCount(state, [], directory), 0);
 });
 
 // 화면에 보일 글자만 꺼낸다. 블록 모양은 그대로 두고 칸 안의 글만 비교하려고 쓴다.

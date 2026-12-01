@@ -116,6 +116,11 @@ const en = {
     reviewTitle_one: "{{count}} decision the agent made on its own",
     reviewTitle_other: "{{count}} decisions the agents made on their own",
   },
+  facts: {
+    title: "Answered for you",
+    hint: "Facts the plugin read from Paseo and git and sent to the agent that asked. Not counted.",
+    kind: { branch: "Branch", pullRequest: "Pull request", changedFiles: "Changed files", fileChangedBy: "Who changed a file" },
+  },
   permission: {
     multiSelect: "(pick any)",
     answerYourself: "Or write your own answer",
@@ -219,7 +224,7 @@ const en = {
       answer: "Answered stopped decisions",
       revert: "Asked to revert {{numbers}}",
       redo: "Asked to redo {{numbers}} differently",
-      fact: "Factual answer from the coordinator",
+      fact: "Fact the plugin answered for you",
       todoDone: "Did what the agent asked",
     },
     noRequest: "No request text found.",
@@ -538,6 +543,11 @@ const ko: typeof en = {
     reviewTitle_one: "에이전트가 스스로 정한 결정 {{count}}건",
     reviewTitle_other: "에이전트가 스스로 정한 결정 {{count}}건",
   },
+  facts: {
+    title: "대신 답한 사실",
+    hint: "에이전트가 물은 사실을 플러그인이 Paseo 와 git 에서 읽어 보냈습니다. 숫자에는 세지 않습니다.",
+    kind: { branch: "브랜치", pullRequest: "PR", changedFiles: "바뀐 파일", fileChangedBy: "파일을 바꾼 워크스페이스" },
+  },
   permission: {
     multiSelect: "(여러 개 선택)",
     answerYourself: "또는 직접 답 쓰기",
@@ -641,7 +651,7 @@ const ko: typeof en = {
       answer: "멈춘 결정에 답함",
       revert: "{{numbers}} 되돌리기 요청",
       redo: "{{numbers}} 바꿔서 다시 요청",
-      fact: "코디네이터가 답한 사실",
+      fact: "플러그인이 대신 답한 사실",
       todoDone: "에이전트가 맡긴 일을 함",
     },
     noRequest: "요청 글을 찾지 못했습니다.",

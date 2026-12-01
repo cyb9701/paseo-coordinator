@@ -1,5 +1,5 @@
 import type { PluginAgentSnapshot } from "@getpaseo/plugin";
-import { type CoordinatorState, type Decision, type Judgment, type Report, type Todo, blockedReports, needsPersonReports, openDecisions, openTodos, unreviewedDecisions } from "../shared/model";
+import { type CoordinatorState, type Decision, type FactAnswer, type Judgment, type Report, type Todo, blockedReports, needsPersonReports, openDecisions, openTodos, unreviewedDecisions } from "../shared/model";
 import { type AgentStateKey, agentState, isVisibleAgent, needsPerson } from "./agent-state";
 import type { PermissionRequest } from "./permissions";
 
@@ -195,6 +195,17 @@ export function inboxGroups(state: CoordinatorState | null) {
     review: groupBy(unreviewedDecisions(state), (item) => item.workspaceId).sort(oldestFirst),
     needsPersonReports: needsPersonReports(state),
   };
+}
+
+/** 인박스에 보일 '대신 답한 사실' 수. 사람이 무엇이 오갔는지 훑는 자리라 최근 것만 둔다. */
+const SHOWN_FACTS = 5;
+
+/**
+ * 플러그인이 에이전트의 사실 질문에 대신 답한 기록, 최근 것부터(사용자 결정, 2026-12-01). 사람이 할 일이 아니어서 어느 숫자에도 세지
+ * 않는다. inboxCount 와 sidebarCount 는 이 목록을 보지 않는다.
+ */
+export function answeredFacts(state: CoordinatorState | null): FactAnswer[] {
+  return [...(state?.facts ?? [])].sort((a, b) => b.at.localeCompare(a.at)).slice(0, SHOWN_FACTS);
 }
 
 /**

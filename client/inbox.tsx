@@ -3,7 +3,8 @@ import { useAgents } from "@getpaseo/plugin/client";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import type { Decision, Report } from "../shared/model";
-import { forPerson, inboxGroups, oldestFirstBy, questionJudgments, reactionCount, reviewCount, todoCount } from "./attention";
+import { AnsweredFacts } from "./answered-facts";
+import { answeredFacts, forPerson, inboxGroups, oldestFirstBy, questionJudgments, reactionCount, reviewCount, todoCount } from "./attention";
 import { reviewBadges } from "./card-badges";
 import { CoordinatorBar, QuestionJudgmentCard, ReportCard } from "./coordinator-view";
 import { TodoCard } from "./todo-card";
@@ -57,6 +58,7 @@ interface Entry {
  * - 내 결정 필요: 일이 멈춰 사람을 기다리는 것(멈춘 결정, 권한 요청, 질문, 에러, 막힌 보고). 카드에서 바로 답한다.
  * - 내가 할 일: 에이전트가 사람에게 맡긴 일. 에이전트는 기다리지 않고 진행하므로 결정과 섞지 않는다.
  * - 확인 필요: 에이전트가 스스로 정하고 진행한 결정과 코디네이터가 대화와 어긋난다고 본 보고. 사람이 되돌리거나 방향을 바꿀 것만 둔다.
+ * 그 아래 '대신 답한 사실'은 구역이 아니라 기록이다. 사람이 할 일이 없어 숫자를 달지 않는다.
  */
 export function InboxView({ ctx }: { ctx: ViewContext }) {
   const classify = useClassifier();
@@ -124,6 +126,7 @@ export function InboxView({ ctx }: { ctx: ViewContext }) {
         {toReviewCount === 0 ? <Muted text={ctx.t("inbox.nothingToReview")} ctx={ctx} /> : null}
         {toReview.map((entry) => entry.node)}
       </View>
+      <AnsweredFacts facts={answeredFacts(state)} ctx={ctx} />
     </View>
   );
 }
