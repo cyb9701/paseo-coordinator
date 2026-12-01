@@ -1,5 +1,9 @@
 Coordinator watches the coding agents in the projects you choose and brings you what needs a person: decisions an agent stopped on, permission requests, questions and errors. It also lets you check the decisions agents made on their own, with their evidence, assumptions and diffs. A coordinator session reads the conversations when you ask, finds the sessions waiting on you and drafts a reply you can send. You still start and plan the work yourself; the coordinator does not split requests or start agents. English and Korean.
 
+## Purpose
+
+The person is the bottleneck when agents write the code. You need to understand the situation around a change, make the decisions that need a person, and correct an agent that goes the wrong way. Coordinator lets you do this from short, accurate cards instead of long conversations. Options appear as the agent wrote them. Facts that must not be wrong come from records, Paseo and git. Text a model wrote names its source.
+
 ## How it works
 
 Every agent you start in a watched project gets four tools and a short instruction. Agents started by another agent (sub-agents) are left to the agent that started them: they get no tools, and their questions, decisions and errors do not become your cards.

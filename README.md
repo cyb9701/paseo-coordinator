@@ -6,6 +6,21 @@ A coordinator session, working only when you press a button, reads the conversat
 
 You still create workspaces, plan and direct the work. The coordinator does not split requests, start worker agents, approve or choose for you, merge pull requests or clean up branches.
 
+## Why
+
+The person is the bottleneck when agents write the code. While agents work, you have to do three things:
+
+- Understand the situation around a change accurately.
+- Make the decisions that need a person, and make them correctly.
+- Correct an agent that goes the wrong way.
+
+This plugin lets you do all three from short cards instead of long conversations. That rule shapes every screen:
+
+- What you choose from is what the agent wrote. The question and its options appear as the agent put them in its question window.
+- Facts that must not be wrong come from records, Paseo and git, never from a model. Examples are assumptions the agent did not verify, decisions that are hard to undo, files another workspace also changed, failing checks, and the branch or pull request state sent to an agent.
+- Text a model wrote, such as the background lines on a decision card, names its source. The original is one press away.
+- The inbox holds only what needs you. "To review" lists the decisions agents made on their own, so you can revert or redirect them. Reports of finished work do not become cards.
+
 [한국어 소개](OVERVIEW.ko.md)
 
 ![Progress: rows per workspace with agent cards by how much they wait on you, and a workspace's decisions open below its row, one line each](assets/progress.png)
