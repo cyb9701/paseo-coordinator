@@ -2,9 +2,11 @@ import { useAgent, useRpc } from "@getpaseo/plugin/client";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import type { MessageImage } from "../shared/images";
 import { type Ask, type Decision, answerDecisionsRpc, askAgentRpc, composeAnswer, decisionTitle } from "../shared/model";
 import { decisionBadges, summaryBadges } from "./card-badges";
 import { asksForStopped, handedOver, summaryForStopped } from "./card-summaries";
+import { AttachButton, InstructionBox, PhotoComposer, PhotoCount, usePhotos } from "./composer";
 import { useCoordinatorState } from "./coordinator-state";
 import { DecisionDetails } from "./decision-view";
 import { type CardAgent, OpenAgentButton, PermissionBody, agentHead } from "./permission-cards";
@@ -14,7 +16,7 @@ import { Markdown } from "./markdown-view";
 import { toAgentRef } from "./refs";
 import { SummaryBlock } from "./summary-view";
 import { formatAgo } from "./time";
-import { CtaButton, ErrorLine, ExpandableText, Fold, InstructionBox, Muted, RADIUS, SPACE, TextBox, type ViewContext, lineHeight } from "./ui";
+import { CtaButton, ErrorLine, ExpandableText, Fold, Muted, RADIUS, SPACE, TextBox, type ViewContext, lineHeight } from "./ui";
 
 /** 결정마다 고른 답. null 은 에이전트 제안대로다. */
 type Choices = Record<string, string | null>;
@@ -99,6 +101,7 @@ function AskBox({ ask, ctx }: { ask: Ask; ctx: ViewContext }) {
       <ExpandableText text={question} lines={3} ctx={ctx} style={{ ...meta, color: ctx.theme.colors.foreground, fontWeight: "600" }}>
         {question}
       </ExpandableText>
+      <PhotoCount count={ask.imageCount} ctx={ctx} />
       {ask.answer ? (
         // 답은 에이전트가 문단과 목록을 나눠 쓴 글이라 문장마다 다시 끊지 않는다.
         <Markdown source={ask.answer} lead={`${ctx.t("stopped.answerLead")} `} sentences={false} lines={8} ctx={ctx} style={{ ...meta, color: ctx.theme.colors.foreground }} />
@@ -140,10 +143,11 @@ export function StoppedCard({ agentId, decisions, ctx }: { agentId: string; deci
   const { state } = useCoordinatorState();
   const answerCall = useRpc(answerDecisionsRpc);
   const askCall = useRpc(askAgentRpc);
-  const answer = useMutation({ mutationFn: (text: string) => answerCall({ agentId, text }) });
-  const ask = useMutation({ mutationFn: (text: string) => askCall({ agentId, text }) });
+  const answer = useMutation({ mutationFn: (input: { text: string; images: MessageImage[] }) => answerCall({ agentId, ...input }) });
+  const ask = useMutation({ mutationFn: (input: { text: string; images: MessageImage[] }) => askCall({ agentId, ...input }) });
   const [choices, setChoices] = useState<Choices>({});
   const [note, setNote] = useState("");
+  const photos = usePhotos();
   const [asking, setAsking] = useState(false);
   const [peeking, setPeeking] = useState(false);
   const agent = useAgent(toAgentRef(ctx.hostId, agentId), (a) => ({ title: a.title, hostId: a.hostId, workspaceId: a.workspaceId, status: a.status }));
@@ -192,20 +196,25 @@ export function StoppedCard({ agentId, decisions, ctx }: { agentId: string; deci
         <PermissionBody request={question} agent={cardAgent} ctx={ctx} />
       ) : (
         <View style={{ gap: SPACE.md }}>
-          <AnswerRow
-            ctx={ctx}
-            input={<TextBox value={note} onChange={setNote} placeholder={ctx.t("stopped.notePlaceholder")} ctx={ctx} lines={1} />}
-            action={
-              <CtaButton
-                label={changed || note.trim() ? ctx.t("stopped.sendAnswer") : ctx.t("stopped.goAhead")}
-                tone="primary"
-                // 보낸 뒤 상태가 다시 오기 전까지 카드가 남아 있다. 그동안 다시 눌러 같은 답이 두 번 가지 않게 막는다.
-                disabled={answer.isPending || answer.isSuccess}
-                theme={ctx.theme}
-                onPress={() => answer.mutate(composeAnswer(decisions, choices, note))}
-              />
-            }
-          />
+          <PhotoComposer draft={photos} ctx={ctx}>
+            <AnswerRow
+              ctx={ctx}
+              input={<TextBox value={note} onChange={setNote} placeholder={ctx.t("stopped.notePlaceholder")} ctx={ctx} lines={1} />}
+              action={
+                <>
+                  <AttachButton draft={photos} disabled={answer.isPending || answer.isSuccess} ctx={ctx} />
+                  <CtaButton
+                    label={changed || note.trim() || photos.photos.length ? ctx.t("stopped.sendAnswer") : ctx.t("stopped.goAhead")}
+                    tone="primary"
+                    // 보낸 뒤 상태가 다시 오기 전까지 카드가 남아 있다. 그동안 다시 눌러 같은 답이 두 번 가지 않게 막는다.
+                    disabled={answer.isPending || answer.isSuccess || photos.reading}
+                    theme={ctx.theme}
+                    onPress={() => answer.mutate({ text: composeAnswer(decisions, choices, note), images: photos.images })}
+                  />
+                </>
+              }
+            />
+          </PhotoComposer>
           <ErrorLine error={answer.error} ctx={ctx} />
         </View>
       )}
@@ -251,7 +260,9 @@ export function StoppedCard({ agentId, decisions, ctx }: { agentId: string; deci
           submitLabel={ctx.t("stopped.sendAsk")}
           busy={ask.isPending}
           ctx={ctx}
-          onSubmit={(text) => ask.mutateAsync(text).then(() => setAsking(false))}
+          // 질문 창이 떠 있으면 물음이 그 질문 창의 답으로 가는데, 그 답에는 사진 칸이 없다.
+          photos={question ? "unavailable" : "attach"}
+          onSubmit={(text, images) => ask.mutateAsync({ text, images }).then(() => setAsking(false))}
         />
       ) : null}
       <ErrorLine error={ask.error} ctx={ctx} />

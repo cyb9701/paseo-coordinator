@@ -2,9 +2,11 @@ import { useRpc, useWorkspace } from "@getpaseo/plugin/client";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
+import type { MessageImage } from "../shared/images";
 import { type Decision, type PullRequest, type WorkspaceStatus, agentRequestsRpc, reviewDecisionsRpc } from "../shared/model";
 import { type SentPart, readSentMessage } from "../shared/messages";
 import { isOpenPullRequest, pullRequestState, unexplainedFiles } from "./board";
+import { AttachButton, PhotoComposer, usePhotos } from "./composer";
 import { toWorkspaceRef } from "./refs";
 import { DecisionRow, DiffToggle } from "./decision-view";
 import { formatAgo } from "./time";
@@ -130,10 +132,11 @@ function ReviewActions({ decisions, ctx, align: wanted }: { decisions: readonly 
   const align = wanted ?? (ctx.compact ? "start" : "end");
   const call = useRpc(reviewDecisionsRpc);
   const review = useMutation({
-    mutationFn: (input: { verdict: "approved" | Verdict; text: string | null }) => call({ decisionIds: decisions.map((item) => item.id), ...input }),
+    mutationFn: (input: { verdict: "approved" | Verdict; text: string | null; images?: MessageImage[] }) => call({ decisionIds: decisions.map((item) => item.id), ...input }),
   });
   const [mode, setMode] = useState<Verdict | null>(null);
   const [text, setText] = useState("");
+  const photos = usePhotos();
   const approvable = decisions.some((item) => item.status === "unreviewed");
   const many = decisions.length > 1;
   const toggle = (next: Verdict) => setMode((current) => (current === next ? null : next));
@@ -157,24 +160,38 @@ function ReviewActions({ decisions, ctx, align: wanted }: { decisions: readonly 
         )}
       </View>
       {mode ? (
-        <View style={{ gap: SPACE.sm, alignSelf: "stretch" }}>
-          <TextBox
-            value={text}
-            onChange={setText}
-            placeholder={mode === "revert" ? ctx.t("review.revertPlaceholder") : ctx.t("review.undoPlaceholder")}
-            ctx={ctx}
-            minHeight={56}
-          />
-          <View style={{ flexDirection: "row", gap: SPACE.sm, justifyContent: "flex-end" }}>
-            <CtaButton label={ctx.t("common.closeInstruct")} theme={ctx.theme} onPress={() => setMode(null)} />
-            <CtaButton
-              label={mode === "revert" ? ctx.t("review.sendRevert") : ctx.t("review.sendUndo")}
-              tone="primary"
-              disabled={review.isPending || (mode === "undo" && !text.trim())}
-              theme={ctx.theme}
-              onPress={() => review.mutate({ verdict: mode, text: text.trim() || null }, { onSuccess: () => { setMode(null); setText(""); } })}
+        <View style={{ alignSelf: "stretch" }}>
+          <PhotoComposer draft={photos} ctx={ctx}>
+            <TextBox
+              value={text}
+              onChange={setText}
+              placeholder={mode === "revert" ? ctx.t("review.revertPlaceholder") : ctx.t("review.undoPlaceholder")}
+              ctx={ctx}
+              minHeight={56}
             />
-          </View>
+            <View style={{ flexDirection: "row", gap: SPACE.sm, justifyContent: "flex-end" }}>
+              <AttachButton draft={photos} disabled={review.isPending} ctx={ctx} />
+              <CtaButton label={ctx.t("common.closeInstruct")} theme={ctx.theme} onPress={() => setMode(null)} />
+              <CtaButton
+                label={mode === "revert" ? ctx.t("review.sendRevert") : ctx.t("review.sendUndo")}
+                tone="primary"
+                disabled={review.isPending || photos.reading || (mode === "undo" && !text.trim())}
+                theme={ctx.theme}
+                onPress={() =>
+                  review.mutate(
+                    { verdict: mode, text: text.trim() || null, images: photos.images },
+                    {
+                      onSuccess: () => {
+                        setMode(null);
+                        setText("");
+                        photos.clear();
+                      },
+                    },
+                  )
+                }
+              />
+            </View>
+          </PhotoComposer>
         </View>
       ) : null}
       {review.data?.delivery === "queued" ? <Muted text={ctx.t("common.queued")} ctx={ctx} /> : null}

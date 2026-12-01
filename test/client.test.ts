@@ -11,6 +11,7 @@ import { asksForStopped, errorHeadline, handedOver, summaryForError, summaryForS
 import { toAgentRef, toWorkspaceRef } from "../client/refs";
 import { breakSentences } from "../client/sentences";
 import { type Block, type Inline, parseInlineMarkdown, parseMarkdown, plainText, previewInline } from "../client/markdown";
+import { checkPhotos, photoType } from "../client/photos";
 import { openRequestCounts, pickRecipient, requestsByWorkspace } from "../client/requests";
 import { isDestructiveCommand, type PermissionRequest } from "../client/permissions";
 
@@ -46,7 +47,7 @@ function decision(patch: Partial<Decision>): Decision {
 
 function request(patch: Partial<WorkRequest>): WorkRequest {
   seq += 1;
-  return { id: `r${seq}`, text: "t", projectId: "p1", workspaceId: "w1", agentId: "a1", source: "human", status: "queued", at: "now", sentAt: null, callId: null, ...patch };
+  return { id: `r${seq}`, text: "t", projectId: "p1", workspaceId: "w1", agentId: "a1", source: "human", status: "queued", at: "now", sentAt: null, callId: null, imageCount: 0, ...patch };
 }
 
 const permission = (id: string, kind: string) => ({ id, kind }) as unknown as PermissionRequest;
@@ -181,8 +182,8 @@ test("a stopped card shows only the summary and questions that are about its dec
   assert.equal(summaryForStopped(stateWith({ summaries: [{ ...older, decisionIds: [first.id] }] }), "a1", [first])?.id, "s1");
   assert.equal(summaryForStopped(stateWith({ summaries: [{ ...older, at: "2026-11-27T10:00:01Z" }] }), "a1", [first])?.id, "s1");
   const asks = [
-    { id: "q1", agentId: "a1", text: "before", at: "2026-11-27T09:59:00Z", answer: null, answeredAt: null },
-    { id: "q2", agentId: "a1", text: "after", at: "2026-11-27T10:01:00Z", answer: null, answeredAt: null },
+    { id: "q1", agentId: "a1", text: "before", at: "2026-11-27T09:59:00Z", answer: null, answeredAt: null, imageCount: 0 },
+    { id: "q2", agentId: "a1", text: "after", at: "2026-11-27T10:01:00Z", answer: null, answeredAt: null, imageCount: 0 },
   ];
   assert.deepEqual(asksForStopped(stateWith({ asks }), "a1", [first]).map((item) => item.id), ["q2"]);
   // 에러 카드는 에러보다 1분 넘게 앞선 요약을 쓰지 않는다.
@@ -496,4 +497,20 @@ test("markdown: a collapsed preview shows no markdown symbols", () => {
 
 test("markdown: a card title reads code and bold without their symbols", () => {
   assert.equal(plainText(parseInlineMarkdown("Run `npm test` in **web**")), "Run npm test in web");
+});
+
+test("photos: PNG, JPEG and WebP only, at most 4, 5 MiB each and 12 MiB in all, checked when picked", () => {
+  const MiB = 1024 * 1024;
+  const file = (name: string, size: number, type = "") => ({ name, size, type });
+  // 붙여 넣은 스크린샷은 종류가 비어 오기도 해서 확장자로 본다.
+  assert.equal(photoType(file("Screenshot.PNG", 10)), "image/png");
+  assert.equal(photoType(file("x", 10, "image/webp")), "image/webp");
+  assert.equal(checkPhotos([], [file("a.png", MiB), file("b.jpg", MiB), file("c.webp", MiB), file("d.jpeg", MiB)]), null);
+  assert.equal(checkPhotos([], [file("a.gif", 10, "image/gif")]), "format");
+  assert.equal(checkPhotos([], [file("notes.txt", 10)]), "format");
+  assert.equal(checkPhotos([{ size: 10 }, { size: 10 }, { size: 10 }], [file("a.png", 10), file("b.png", 10)]), "count");
+  assert.equal(checkPhotos([], [file("empty.png", 0)]), "size");
+  assert.equal(checkPhotos([], [file("big.png", 5 * MiB + 1)]), "size");
+  assert.equal(checkPhotos([], [file("max.png", 5 * MiB)]), null);
+  assert.equal(checkPhotos([{ size: 5 * MiB }, { size: 5 * MiB }], [file("c.png", 3 * MiB)]), "total");
 });

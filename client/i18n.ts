@@ -403,6 +403,24 @@ const en = {
     reportClosed: "This report was already closed.",
     todoClosed: "This task was already closed.",
     coordinatorBusy: "The coordinator is still working. Request the digest again when it is done.",
+    imagesInQuestionWindow: "The agent is asking in a question window, which takes no photos. Nothing was sent; remove the photos or answer the window first.",
+  },
+  photos: {
+    attach: "Attach photos",
+    remove: "Remove photo {{index}}",
+    photo: "Attached photo {{index}}",
+    reading: "Reading photos…",
+    drop: "Drop photos here",
+    count_one: "{{count}} photo",
+    count_other: "{{count}} photos",
+    unavailable: "A question window takes no photos. Answer it first, then attach photos to your next message.",
+    errors: {
+      format: "Choose PNG, JPEG or WebP images.",
+      count: "Attach up to 4 photos per message.",
+      size: "Each photo must be at most 5 MiB.",
+      total: "Photos must total at most 12 MiB.",
+      read: "Could not read the photo. Choose it again.",
+    },
   },
 };
 
@@ -808,6 +826,24 @@ const ko: typeof en = {
     reportClosed: "이미 닫힌 보고입니다.",
     todoClosed: "이미 닫은 할 일입니다.",
     coordinatorBusy: "코디네이터가 아직 일하는 중입니다. 끝난 뒤 다시 요청하세요.",
+    imagesInQuestionWindow: "에이전트가 질문 창으로 묻는 중이라 사진을 받을 수 없습니다. 보내지 않았습니다. 사진을 빼거나 질문 창에 먼저 답하세요.",
+  },
+  photos: {
+    attach: "사진 첨부",
+    remove: "사진 {{index}} 빼기",
+    photo: "첨부한 사진 {{index}}",
+    reading: "사진 읽는 중…",
+    drop: "여기에 사진 놓기",
+    count_one: "사진 {{count}}장",
+    count_other: "사진 {{count}}장",
+    unavailable: "질문 창에는 사진을 붙일 수 없습니다. 먼저 답한 뒤 다음 메시지에 붙이세요.",
+    errors: {
+      format: "PNG, JPEG, WebP 이미지만 붙일 수 있습니다.",
+      count: "메시지 하나에 사진은 4장까지입니다.",
+      size: "사진 한 장은 5MiB 이하여야 합니다.",
+      total: "사진은 모두 합쳐 12MiB 이하여야 합니다.",
+      read: "사진을 읽지 못했습니다. 다시 골라 주세요.",
+    },
   },
 };
 

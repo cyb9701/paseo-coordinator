@@ -415,41 +415,6 @@ export function TextBox({
   );
 }
 
-/** 글을 쓰고 보내는 상자. 보내면 비운다. */
-export function InstructionBox({
-  placeholder,
-  submitLabel,
-  onSubmit,
-  busy,
-  ctx,
-}: {
-  placeholder: string;
-  submitLabel: string;
-  onSubmit(text: string): Promise<unknown> | void;
-  busy: boolean;
-  ctx: ViewContext;
-}) {
-  const [text, setText] = useState("");
-  return (
-    <View style={{ gap: SPACE.md }}>
-      <TextBox value={text} onChange={setText} placeholder={placeholder} ctx={ctx} />
-      <View style={{ flexDirection: "row" }}>
-        <CtaButton
-          label={submitLabel}
-          tone="primary"
-          disabled={busy || text.trim().length === 0}
-          theme={ctx.theme}
-          onPress={() => {
-            const done = onSubmit(text.trim());
-            if (done) void Promise.resolve(done).then(() => setText(""), () => undefined);
-            else setText("");
-          }}
-        />
-      </View>
-    </View>
-  );
-}
-
 /** 서버 오류를 화면 언어로. 코디네이터가 코드를 붙인 오류만 바꾸고, git·Paseo 오류는 원문 그대로 둔다. */
 export function errorText(error: unknown, t: T): string {
   const { code, message } = readError(error);

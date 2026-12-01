@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { type WorkRequest, addRequestRpc, dismissRequestRpc, sendSuggestionRpc } from "../shared/model";
 import { isVisibleAgent } from "./agent-state";
+import { AttachButton, PhotoComposer, PhotoCount, usePhotos } from "./composer";
 import { useCoordinatorState } from "./coordinator-state";
 import { toAgentRef, toWorkspaceRef } from "./refs";
 import { isOpenRequest, pickRecipient, requestsByWorkspace } from "./requests";
@@ -51,11 +52,13 @@ export function RequestComposer({ workspaceId, onDone, ctx }: { workspaceId: str
   const agents = useWorkspaceAgents(workspaceId, ctx);
   const [agentId, setAgentId] = useState<string | null>(null);
   const [text, setText] = useState("");
+  const photos = usePhotos();
   const target = pickRecipient(agents.map((ref) => ref.id), agentId);
   const send = useMutation({
-    mutationFn: () => call({ workspaceId, agentId: target!, text: text.trim() }),
+    mutationFn: () => call({ workspaceId, agentId: target!, text: text.trim(), images: photos.images }),
     onSuccess: () => {
       setText("");
+      photos.clear();
       onDone?.();
     },
   });
@@ -64,17 +67,20 @@ export function RequestComposer({ workspaceId, onDone, ctx }: { workspaceId: str
   return (
     <View style={{ gap: SPACE.md }}>
       <AgentPicker workspaceId={workspaceId} value={agentId} onChange={setAgentId} ctx={ctx} />
-      <TextBox value={text} onChange={setText} placeholder={ctx.t("requests.placeholder")} ctx={ctx} minHeight={56} />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
-        <CtaButton
-          label={target ? ctx.t("requests.sendTo", { name: name ?? ctx.t("common.untitledAgent") }) : ctx.t("requests.send")}
-          tone="primary"
-          disabled={!target || !text.trim() || send.isPending}
-          theme={ctx.theme}
-          onPress={() => send.mutate()}
-        />
-        <Muted text={ctx.t("requests.whenIdle")} ctx={ctx} />
-      </View>
+      <PhotoComposer draft={photos} ctx={ctx}>
+        <TextBox value={text} onChange={setText} placeholder={ctx.t("requests.placeholder")} ctx={ctx} minHeight={56} />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
+          <CtaButton
+            label={target ? ctx.t("requests.sendTo", { name: name ?? ctx.t("common.untitledAgent") }) : ctx.t("requests.send")}
+            tone="primary"
+            disabled={!target || !text.trim() || send.isPending || photos.reading}
+            theme={ctx.theme}
+            onPress={() => send.mutate()}
+          />
+          <AttachButton draft={photos} disabled={send.isPending} ctx={ctx} />
+          <Muted text={ctx.t("requests.whenIdle")} ctx={ctx} />
+        </View>
+      </PhotoComposer>
       <ErrorLine error={send.error} ctx={ctx} />
     </View>
   );
@@ -104,6 +110,7 @@ function RequestRow({ request, ctx }: { request: WorkRequest; ctx: ViewContext }
     <View style={{ gap: SPACE.sm, paddingVertical: SPACE.md, borderTopWidth: 1, borderColor: ctx.theme.colors.border }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
         <Text style={{ color, fontSize: ctx.fonts.meta, fontWeight: "600" }}>{status}</Text>
+        <PhotoCount count={request.imageCount} ctx={ctx} />
         <View style={{ flex: 1 }} />
         <Muted text={formatAgo(request.at, ctx.now, ctx.t)} ctx={ctx} />
       </View>

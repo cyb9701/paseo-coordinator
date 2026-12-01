@@ -19,13 +19,14 @@ import {
   summarizeRpc,
   watchStateSubscription,
   workspaceStatusRpc,
+  type CoordinatorState,
   type QuestionWindow,
 } from "./shared/model";
 import { type CoordinatorSettings, type Language, coordinatorSettings, outputLanguage } from "./shared/settings";
 import { AGENT_TOOL_NAMES, PLUGIN_MCP_PREFIX, agentInstructions, decisionTools, handOverDecisions, isPluginTool, parentOf } from "./server/agent-tools";
 import { Actions, answerFromQuestion } from "./server/actions";
 import { COORDINATOR_TOOL_NAMES, CoordinatorHome, coordinatorCharter, coordinatorTools, isCoordinatorAgent, requestDigest, sendToCoordinator } from "./server/coordinator";
-import { AgentGoneError, Outbox } from "./server/outbox";
+import { AgentGoneError, Outbox, screenState } from "./server/outbox";
 import type { PaseoApi } from "./server/paseo-api";
 import { questionsOf, rememberQuestionWindow, resolveQuestionWindow } from "./server/question-windows";
 import { replayLostCalls } from "./server/replay";
@@ -296,8 +297,8 @@ export default function contribute(server: PluginServerContext) {
       .update((state) => (state.appLanguage === input.language ? { state, result: undefined } : { state: { ...state, appLanguage: input.language }, result: undefined }))
       .catch(logFailure("save app language"));
     outbox.flushAll(paseo).catch(logFailure("flush on subscribe"));
-    const send = (state: Parameters<typeof push>[0]) => {
-      push(state).catch(() => undefined);
+    const send = (state: CoordinatorState) => {
+      push(screenState(state)).catch(() => undefined);
     };
     const unsubscribe = store.subscribe(send);
     liveConnections.set(paseo, (liveConnections.get(paseo) ?? 0) + 1);
@@ -314,13 +315,13 @@ export default function contribute(server: PluginServerContext) {
     store.read().then(send, logFailure("read state"));
   });
 
-  server.handle(answerDecisionsRpc, (input, { paseo }) => actions.answer(paseo, input.agentId, input.text));
+  server.handle(answerDecisionsRpc, (input, { paseo }) => actions.answer(paseo, input.agentId, input.text, input.images));
   server.handle(reviewDecisionsRpc, (input, { paseo }) => actions.review(paseo, input));
-  server.handle(todoDoneRpc, (input, { paseo }) => actions.doneTodo(paseo, input.id, input.note));
+  server.handle(todoDoneRpc, (input, { paseo }) => actions.doneTodo(paseo, input.id, input.note, input.images));
   server.handle(todoDismissRpc, (input) => actions.dismissTodo(input.id));
   server.handle(sendInstructionRpc, async (input, { paseo }) => {
     await outbox.ensureReachable(paseo, input.agentId);
-    return { delivery: await outbox.deliver(paseo, input.agentId, input.text) };
+    return { delivery: await outbox.deliver(paseo, input.agentId, input.text, { images: input.images }) };
   });
   server.handle(summarizeRpc, async (input, { paseo }) => {
     const snapshot = await paseo.agents.ref(input.agentId).refresh();
@@ -335,7 +336,7 @@ export default function contribute(server: PluginServerContext) {
   });
   server.handle(sendSuggestionRpc, (input, { paseo }) => actions.sendSuggestion(paseo, input.id, input.agentId));
   server.handle(dismissRequestRpc, (input) => actions.dismissRequest(input.id));
-  server.handle(askAgentRpc, (input, { paseo }) => actions.ask(paseo, input.agentId, input.text));
+  server.handle(askAgentRpc, (input, { paseo }) => actions.ask(paseo, input.agentId, input.text, input.images));
   server.handle(workspaceStatusRpc, async (input, { paseo }) => {
     const values = await readSettings();
     return { workspaces: await statuses.read(paseo, values.projectIds, input.force), at: new Date().toISOString() };
@@ -347,9 +348,9 @@ export default function contribute(server: PluginServerContext) {
   server.handle(coordinatorSendRpc, async (input, { paseo }) => {
     const values = await readSettings();
     const agentId = await home.agent(paseo, values, outputLanguage(values, await appLanguage()));
-    return { delivery: await sendToCoordinator(paseo, outbox, agentId, input.text) };
+    return { delivery: await sendToCoordinator(paseo, outbox, agentId, input.text, input.images) };
   });
-  server.handle(judgmentReplyRpc, (input, { paseo }) => actions.replyJudgment(paseo, input.agentId, input.text));
+  server.handle(judgmentReplyRpc, (input, { paseo }) => actions.replyJudgment(paseo, input.agentId, input.text, input.images));
   server.handle(judgmentDismissRpc, (input) => actions.dismissJudgment(input.agentId));
   server.handle(reportCloseRpc, (input) => actions.closeReport(input.id));
   server.handle(fileDiffRpc, (input, { paseo }) => statuses.diff(paseo, input.workspaceId, input.files));

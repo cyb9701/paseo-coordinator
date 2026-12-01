@@ -256,6 +256,7 @@ export async function saveSuggestion(
       at: new Date().toISOString(),
       sentAt: null,
       callId,
+      imageCount: 0,
     };
     return { state: { ...next, requests: [...next.requests, request] }, result: true };
   });

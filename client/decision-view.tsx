@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type Decision, decisionTitle, fileDiffRpc, readAnswer } from "../shared/model";
+import { PhotoCount } from "./composer";
 import { Markdown } from "./markdown-view";
 import { formatAgo } from "./time";
 import { Chip, CodeBox, CtaButton, ErrorLine, Muted, Row, type ViewContext, SPACE, lineHeight } from "./ui";
@@ -120,14 +121,17 @@ export function DecisionDetails({ decision, ctx }: { decision: Decision; ctx: Vi
           <DiffToggle workspaceId={decision.workspaceId} files={decision.files} ctx={ctx} />
         </Row>
       ) : null}
-      {decision.reply?.text ? (
+      {/* 메모 없이 사진만 붙여 되돌리라고 할 수 있어서 사진 수만 있어도 보인다. */}
+      {decision.reply && (decision.reply.text || decision.reply.imageCount) ? (
         decision.status === "revert" || decision.status === "undo" ? (
           <Row label={ctx.t(`decision.replyLabel.${decision.status}`)} ctx={ctx}>
-            {line(decision.reply.text)}
+            {decision.reply.text ? line(decision.reply.text) : null}
+            <PhotoCount count={decision.reply.imageCount} ctx={ctx} />
           </Row>
         ) : (
           <Row label={ctx.t("decision.replyLabel.answer")} ctx={ctx}>
             {line(answerText(decision, decision.reply.text, ctx))}
+            <PhotoCount count={decision.reply.imageCount} ctx={ctx} />
           </Row>
         )
       ) : null}

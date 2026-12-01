@@ -2,17 +2,18 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ANSWERED_IN_QUESTION_WINDOW, type DecisionInput, composeAnswer, openReports, readAnswer, reportSchema } from "../shared/model";
+import { ANSWERED_IN_QUESTION_WINDOW, type DecisionInput, addRequestRpc, composeAnswer, openReports, readAnswer, reportSchema } from "../shared/model";
+import type { MessageImage } from "../shared/images";
 import { Actions, answerFromQuestion } from "../server/actions";
 import { agentInstructions, decisionTools, handOverDecisions, parentOf, recordDecision, relativeTo, saveReport, saveSuggestion, saveTodo, shouldStop } from "../server/agent-tools";
 import { outputLanguage } from "../shared/settings";
 import { readError } from "../shared/errors";
 import { MESSAGE_SEPARATOR, answerMessage, describeSentMessage, askMessage, readSentMessage, redoMessage, requestMessage, revertMessage, todoDoneMessage } from "../shared/messages";
-import { AgentGoneError, Outbox } from "../server/outbox";
+import { AgentGoneError, Outbox, joinBatch, screenState } from "../server/outbox";
 import { replayLostCalls } from "../server/replay";
 import type { PaseoApi } from "../server/paseo-api";
 import { StateStore } from "../server/store";
@@ -42,7 +43,7 @@ async function tempStore() {
 
 /** 에이전트 상태와 보낸 메시지를 흉내 내는 가짜 Paseo. 테스트가 필요한 부분만 있다. */
 function fakePaseo(options: { status?: Record<string, string>; workspaces?: unknown[]; gone?: string[]; workspaceOf?: Record<string, string> } = {}) {
-  const sent: { agentId: string; text: string }[] = [];
+  const sent: { agentId: string; text: string; images?: MessageImage[] }[] = [];
   const created: { prompt?: string; config?: { modeId?: string }; cwd?: string }[] = [];
   const reused: string[] = [];
   const workspacesCreated: unknown[] = [];
@@ -62,8 +63,8 @@ function fakePaseo(options: { status?: Record<string, string>; workspaces?: unkn
                   workspaceId: options.workspaceOf?.[agentId] ?? "w1",
                 },
               },
-        send: async (text: string) => {
-          sent.push({ agentId, text });
+        send: async (text: string, options?: { images?: MessageImage[] }) => {
+          sent.push(options?.images ? { agentId, text, images: options.images } : { agentId, text });
         },
         timeline: { refetch: async () => ({ entries: [{ item: { type: "user_message", text: "Add delete endpoints" } }] }) },
       }),
@@ -1224,4 +1225,130 @@ test("the question finder sees the person's answer and the agent's last message 
   assert.match(prompt, /\[user\] \[answered the agent's question window\] 무엇을 고칠까요\?: 모두 수정\n\n\[agent\] I passed both answers/);
   assert.ok(prompt.trimEnd().endsWith("[agent] I passed both answers to the runner. It's now applying the fixes."));
   assert.ok(!prompt.includes("NEXT TURN TEXT"));
+});
+
+/** 디코드하면 bytes 바이트가 되는 사진. 사진마다 내용을 달리해 상태 파일에 남았는지 찾을 수 있게 한다. */
+function photo(bytes: number, mark = 0, mimeType: MessageImage["mimeType"] = "image/png"): MessageImage {
+  return { mimeType, data: Buffer.alloc(bytes, mark).toString("base64") };
+}
+const MiB = 1024 * 1024;
+
+test("photos: the RPC boundary takes PNG, JPEG and WebP, at most 4, 5 MiB each and 12 MiB in all", () => {
+  const input = (images: unknown) => addRequestRpc.input.safeParse({ workspaceId: "w1", agentId: "a1", text: "Fix this layout", images });
+  assert.deepEqual(addRequestRpc.input.parse({ workspaceId: "w1", agentId: "a1", text: "no photos" }).images, []);
+  assert.equal(input([photo(1000), photo(10, 1, "image/jpeg"), photo(10, 2, "image/webp")]).success, true);
+  assert.equal(input([photo(5 * MiB)]).success, true);
+  assert.equal(input([{ ...photo(10), mimeType: "image/gif" }]).success, false);
+  assert.equal(input([photo(10), photo(10), photo(10), photo(10), photo(10)]).success, false);
+  assert.equal(input([photo(5 * MiB + 1)]).success, false);
+  assert.equal(input([photo(4.5 * MiB), photo(4.5 * MiB), photo(4.5 * MiB)]).success, false);
+  assert.equal(input([{ mimeType: "image/png", data: "not base64!" }]).success, false);
+});
+
+test("photos ride the outbox with the joined text, at most 4 and 12 MiB per send, and leave the state file once sent", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "coord-photos-"));
+  const store = new StateStore(directory);
+  const outbox = new Outbox(store);
+  const busy = fakePaseo({ status: { a1: "running" } });
+  const first = [photo(100, 1), photo(100, 2)];
+  const third = [photo(100, 3), photo(100, 4), photo(100, 5)];
+  assert.equal(await outbox.deliver(busy.paseo, "a1", "look at the header", { images: first }), "queued");
+  assert.equal(await outbox.deliver(busy.paseo, "a1", "and keep the footer"), "queued");
+  assert.equal(await outbox.deliver(busy.paseo, "a1", "these are the errors", { images: third }), "queued");
+  // 기다리는 동안은 플러그인이 다시 시작돼도 잃지 않게 상태 파일에 있다.
+  assert.match(await readFile(join(directory, "state.json"), "utf8"), new RegExp(first[0]!.data.slice(0, 40)));
+  const idle = fakePaseo();
+  await outbox.flushAll(idle.paseo);
+  // 2장 + 3장은 4장을 넘어서 앞의 두 메시지만 함께 간다. 사진이 어느 글의 것인지 글 끝에 적는다.
+  assert.equal(idle.sent.length, 1);
+  assert.equal(idle.sent[0]!.text, `look at the header\n\n[Attached images: 1, 2]${MESSAGE_SEPARATOR}and keep the footer`);
+  assert.deepEqual(idle.sent[0]!.images, first);
+  assert.equal((await store.read()).outbox.a1?.length, 1);
+  // 남은 메시지는 그 턴이 끝난 뒤 다음 전송으로 간다. 하나뿐이면 적을 것이 없다.
+  await outbox.flushAll(idle.paseo);
+  assert.deepEqual(idle.sent[1], { agentId: "a1", text: "these are the errors", images: third });
+  assert.deepEqual((await store.read()).outbox, {});
+  const file = await readFile(join(directory, "state.json"), "utf8");
+  for (const image of [...first, ...third]) assert.equal(file.includes(image.data.slice(0, 40)), false);
+  // 큰 사진은 장 수가 남아도 12MiB 에서 나눈다.
+  const big = [photo(5 * MiB, 6), photo(5 * MiB, 7), photo(5 * MiB, 8)];
+  const busyToo = fakePaseo({ status: { a2: "running" } });
+  for (const image of big) assert.equal(await outbox.deliver(busyToo.paseo, "a2", "screenshot", { images: [image] }), "queued");
+  const later = fakePaseo();
+  await outbox.flushAll(later.paseo);
+  assert.deepEqual(later.sent[0]!.images, big.slice(0, 2));
+  await outbox.flushAll(later.paseo);
+  assert.deepEqual(later.sent[1]!.images, big.slice(2));
+  assert.equal((await readFile(join(directory, "state.json"), "utf8")).length < 10_000, true);
+});
+
+test("an idle agent gets photos at once and the delivery says so", async () => {
+  const store = await tempStore();
+  const { paseo, sent } = fakePaseo();
+  const images = [photo(50, 9)];
+  assert.equal(await new Outbox(store).deliver(paseo, "a1", "see this", { images }), "sent");
+  assert.deepEqual(sent, [{ agentId: "a1", text: "see this", images }]);
+});
+
+test("records keep only the photo count: requests, asks and answers", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "coord-counts-"));
+  const store = new StateStore(directory);
+  const { actions } = wired(store);
+  const { paseo, sent } = fakePaseo();
+  const images = [photo(80, 11), photo(80, 12)];
+  await actions.addRequest(paseo, { workspaceId: "w1", agentId: "a1", text: "Match this design", projectId: "p1", images });
+  await actions.ask(paseo, "a1", "Is this the bug you saw?", images.slice(0, 1));
+  await recordDecision(store, "a1", where, { ...base, kind: "ux" });
+  await actions.answer(paseo, "a1", "Like this", images);
+  const state = await store.read();
+  assert.equal(state.requests[0]!.imageCount, 2);
+  assert.equal(state.requests[0]!.status, "sent");
+  assert.equal(state.asks[0]!.imageCount, 1);
+  assert.equal(state.decisions[0]!.reply?.imageCount, 2);
+  assert.deepEqual(sent.map((item) => item.images?.length ?? 0), [2, 1, 2]);
+  const file = await readFile(join(directory, "state.json"), "utf8");
+  for (const image of images) assert.equal(file.includes(image.data), false);
+});
+
+test("photos cannot go into a question window: the ask is refused and nothing is recorded", async () => {
+  const store = await tempStore();
+  const responded: unknown[] = [];
+  const paseo = {
+    agents: {
+      ref: () => ({
+        refresh: async () => ({ agent: { status: "running", archivedAt: null, pendingPermissions: [{ id: "perm1", kind: "question" }] } }),
+        respondToPermission: async (input: unknown) => {
+          responded.push(input);
+        },
+        send: async () => undefined,
+      }),
+    },
+  } as unknown as PaseoApi;
+  const actions = new Actions(store, new Outbox(store));
+  await assert.rejects(actions.ask(paseo, "a1", "Is this the bug?", [photo(10)]), (error) => readError(error).code === "imagesInQuestionWindow");
+  assert.equal(responded.length, 0);
+  assert.deepEqual((await store.read()).asks, []);
+});
+
+test("the screen gets queued messages without photo bytes", async () => {
+  const store = await tempStore();
+  await new Outbox(store).deliver(fakePaseo({ status: { a1: "running" } }).paseo, "a1", "see this", { images: [photo(100, 13)] });
+  const state = await store.read();
+  const shown = screenState(state);
+  assert.equal(shown.outbox.a1![0]!.text, "see this");
+  assert.deepEqual(shown.outbox.a1![0]!.images, []);
+  assert.equal(state.outbox.a1![0]!.images.length, 1);
+});
+
+test("plugin messages joined with photo notes still read back as what the person did", () => {
+  const batch = [
+    { id: "m1", text: requestMessage("Match the mock"), at: "t", requestId: "r1", images: [photo(10)] },
+    { id: "m2", text: askMessage("Which file?"), at: "t", requestId: null, images: [photo(10, 1)] },
+  ];
+  const { text, images } = joinBatch(batch);
+  assert.equal(images.length, 2);
+  assert.deepEqual(readSentMessage(text), [
+    { kind: "request", text: "Match the mock" },
+    { kind: "ask", text: "Which file?" },
+  ]);
 });

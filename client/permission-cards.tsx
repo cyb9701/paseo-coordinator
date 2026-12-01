@@ -3,12 +3,14 @@ import { useAgent, usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import type { MessageImage } from "../shared/images";
 import { sendInstructionRpc } from "../shared/model";
 import { CONTINUE_MESSAGE } from "../shared/messages";
 import type { BadgeSpec } from "./card-badges";
 import { useCoordinatorState } from "./coordinator-state";
 import { attentionCards } from "./attention";
 import { errorHeadline, summaryForError } from "./card-summaries";
+import { AttachButton, InstructionBox, PhotoComposer, PhotosUnavailable, usePhotos } from "./composer";
 import { toAgentRef } from "./refs";
 import { usePending } from "./pending-store";
 import {
@@ -31,7 +33,7 @@ import {
 import { AnswerRow, type CardKind, type CardTopProps, InboxCard } from "./project-chip";
 import { Markdown } from "./markdown-view";
 import { SummaryBlock } from "./summary-view";
-import { CodeBox, CtaButton, ErrorLine, Fold, InstructionBox, SPACE, TextBox, type ViewContext, RADIUS, lineHeight } from "./ui";
+import { CodeBox, CtaButton, ErrorLine, Fold, SPACE, TextBox, type ViewContext, RADIUS, lineHeight } from "./ui";
 
 export interface CardAgent {
   agentId: string;
@@ -183,14 +185,17 @@ export function PermissionBody({ request, agent, ctx }: { request: PermissionReq
     <View style={{ gap: SPACE.lg }}>
       {/* 허용할 명령 원문은 밖에 둔다. 명령을 보지 않고 허용하면 안 된다. 입력값, 설명, 계획 원문은 자세히 보기에 있다. */}
       {questions.length > 0 ? (
-        <QuestionForm
-          items={questions}
-          selected={selected}
-          typed={typed}
-          onToggle={toggle}
-          onType={(question, text) => setTyped((current) => ({ ...current, [question]: text }))}
-          ctx={ctx}
-        />
+        <>
+          <QuestionForm
+            items={questions}
+            selected={selected}
+            typed={typed}
+            onToggle={toggle}
+            onType={(question, text) => setTyped((current) => ({ ...current, [question]: text }))}
+            ctx={ctx}
+          />
+          <PhotosUnavailable ctx={ctx} />
+        </>
       ) : facts?.command ? (
         <CodeBox text={facts.command} ctx={ctx} />
       ) : null}
@@ -269,6 +274,8 @@ export function PermissionBody({ request, agent, ctx }: { request: PermissionReq
           submitLabel={ctx.t("permission.denyWithInstruction")}
           busy={busy}
           ctx={ctx}
+          // 권한 요청의 답(respondToPermission)에는 사진 칸이 없다.
+          photos="unavailable"
           onSubmit={(text) => respond.mutateAsync(instructionResponse(request, text))}
         />
       ) : null}
@@ -283,8 +290,9 @@ export function PermissionBody({ request, agent, ctx }: { request: PermissionReq
 function ErrorCard({ message, agent, ctx }: { message: string | null; agent: CardAgent; ctx: ViewContext }) {
   const { state } = useCoordinatorState();
   const instruct = useRpc(sendInstructionRpc);
-  const send = useMutation({ mutationFn: (text: string) => instruct({ agentId: agent.agentId, text }) });
+  const send = useMutation({ mutationFn: (input: { text: string; images: MessageImage[] }) => instruct({ agentId: agent.agentId, ...input }) });
   const [note, setNote] = useState("");
+  const photos = usePhotos();
   const current = summaryForError(state, agent.agentId, agent.since);
   const before = current?.status === "done" ? (current.result?.before ?? null) : null;
   const title = errorHeadline(current, message) ?? ctx.t("permission.errorNoMessage");
@@ -293,20 +301,25 @@ function ErrorCard({ message, agent, ctx }: { message: string | null; agent: Car
       {before ? (
         <Markdown source={before} lines={2} ctx={ctx} style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} />
       ) : null}
-      <AnswerRow
-        ctx={ctx}
-        input={<TextBox value={note} onChange={setNote} placeholder={ctx.t("errorCard.placeholder")} ctx={ctx} lines={1} />}
-        action={
-          <CtaButton
-            label={note.trim() ? ctx.t("errorCard.sendInstruction") : ctx.t("errorCard.continue")}
-            tone="primary"
-            // 보낸 뒤 에이전트가 다시 일하기 전까지 카드가 남아 있다. 그동안 다시 눌러 같은 지시가 두 번 가지 않게 막는다.
-            disabled={send.isPending || send.isSuccess}
-            theme={ctx.theme}
-            onPress={() => send.mutate(note.trim() || CONTINUE_MESSAGE)}
-          />
-        }
-      />
+      <PhotoComposer draft={photos} ctx={ctx}>
+        <AnswerRow
+          ctx={ctx}
+          input={<TextBox value={note} onChange={setNote} placeholder={ctx.t("errorCard.placeholder")} ctx={ctx} lines={1} />}
+          action={
+            <>
+              <AttachButton draft={photos} disabled={send.isPending || send.isSuccess} ctx={ctx} />
+              <CtaButton
+                label={note.trim() ? ctx.t("errorCard.sendInstruction") : ctx.t("errorCard.continue")}
+                tone="primary"
+                // 보낸 뒤 에이전트가 다시 일하기 전까지 카드가 남아 있다. 그동안 다시 눌러 같은 지시가 두 번 가지 않게 막는다.
+                disabled={send.isPending || send.isSuccess || photos.reading}
+                theme={ctx.theme}
+                onPress={() => send.mutate({ text: note.trim() || CONTINUE_MESSAGE, images: photos.images })}
+              />
+            </>
+          }
+        />
+      </PhotoComposer>
       {send.data?.delivery === "queued" ? <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{ctx.t("common.queued")}</Text> : null}
       <ErrorLine error={send.error} ctx={ctx} />
       <Fold

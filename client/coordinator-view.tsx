@@ -12,9 +12,11 @@ import {
   judgmentReplyRpc,
   reportCloseRpc,
 } from "../shared/model";
+import type { MessageImage } from "../shared/images";
 import { coordinatorSettings } from "../shared/settings";
 import { useCoordinatorState } from "./coordinator-state";
 import { reportBadges } from "./card-badges";
+import { AttachButton, InstructionBox, PhotoComposer, usePhotos } from "./composer";
 import { DiffToggle } from "./decision-view";
 import { useT } from "./i18n";
 import { Markdown, MarkdownLines } from "./markdown-view";
@@ -23,7 +25,7 @@ import { AnswerRow, InboxCard } from "./project-chip";
 import { toAgentRef } from "./refs";
 import { breakSentences } from "./sentences";
 import { formatAgo } from "./time";
-import { CtaButton, ErrorLine, Fold, InstructionBox, Muted, RADIUS, SPACE, TextBox, type ViewContext, cardPadding, lineHeight } from "./ui";
+import { CtaButton, ErrorLine, Fold, Muted, RADIUS, SPACE, TextBox, type ViewContext, cardPadding, lineHeight } from "./ui";
 
 /** 카드 머리에 쓸 에이전트. 판정과 보고는 에이전트 id 만 갖고 있어서 이름과 위치를 Paseo 에서 읽는다. */
 export function useCardAgent(agentId: string, workspaceId: string, since: string, ctx: ViewContext): CardAgent {
@@ -59,7 +61,7 @@ export function CoordinatorBar({ ctx }: { ctx: ViewContext }) {
   const digestCall = useRpc(coordinatorDigestRpc);
   const sendCall = useRpc(coordinatorSendRpc);
   const digest = useMutation({ mutationFn: () => digestCall({ language }) });
-  const send = useMutation({ mutationFn: (text: string) => sendCall({ text }) });
+  const send = useMutation({ mutationFn: (input: { text: string; images: MessageImage[] }) => sendCall(input) });
   const [writing, setWriting] = useState(false);
   const agentId = state?.coordinator.agentId ?? null;
   const agent = useAgent(toAgentRef(ctx.hostId, agentId ?? ""), (a) => ({ status: a.status, hostId: a.hostId }));
@@ -116,7 +118,8 @@ export function CoordinatorBar({ ctx }: { ctx: ViewContext }) {
           submitLabel={ctx.t("common.send")}
           busy={send.isPending}
           ctx={ctx}
-          onSubmit={(text) => send.mutateAsync(text).then(() => setWriting(false))}
+          photos="attach"
+          onSubmit={(text, images) => send.mutateAsync({ text, images }).then(() => setWriting(false))}
         />
       ) : null}
       {queued ? <Muted text={ctx.t("common.queued")} ctx={ctx} /> : null}
@@ -160,10 +163,11 @@ function OptionButton({ label, onPress, ctx }: { label: string; onPress(): void;
 export function QuestionJudgmentCard({ judgment, ctx }: { judgment: Judgment; ctx: ViewContext }) {
   const replyCall = useRpc(judgmentReplyRpc);
   const dismissCall = useRpc(judgmentDismissRpc);
-  const reply = useMutation({ mutationFn: (text: string) => replyCall({ agentId: judgment.agentId, text }) });
+  const reply = useMutation({ mutationFn: (input: { text: string; images: MessageImage[] }) => replyCall({ agentId: judgment.agentId, ...input }) });
   const dismiss = useMutation({ mutationFn: () => dismissCall({ agentId: judgment.agentId }) });
   const recommended = judgment.recommendation ?? "";
   const [text, setText] = useState(recommended);
+  const photos = usePhotos();
   const agent = useCardAgent(judgment.agentId, judgment.workspaceId, judgment.at, ctx);
   const done = reply.isSuccess || dismiss.isSuccess;
   return (
@@ -183,20 +187,25 @@ export function QuestionJudgmentCard({ judgment, ctx }: { judgment: Judgment; ct
           ))}
         </View>
       ) : null}
-      <AnswerRow
-        ctx={ctx}
-        input={<TextBox value={text} onChange={setText} placeholder={ctx.t("judgment.replyPlaceholder")} ctx={ctx} minHeight={56} />}
-        action={
-          <CtaButton
-            label={recommended && text.trim() === recommended.trim() ? ctx.t("judgment.sendRecommended") : ctx.t("judgment.sendReply")}
-            tone="primary"
-            // 보낸 뒤 상태가 다시 오기 전까지 카드가 남아 있다. 그동안 다시 눌러 같은 답장이 두 번 가지 않게 막는다.
-            disabled={!text.trim() || reply.isPending || done}
-            theme={ctx.theme}
-            onPress={() => reply.mutate(text.trim())}
-          />
-        }
-      />
+      <PhotoComposer draft={photos} ctx={ctx}>
+        <AnswerRow
+          ctx={ctx}
+          input={<TextBox value={text} onChange={setText} placeholder={ctx.t("judgment.replyPlaceholder")} ctx={ctx} minHeight={56} />}
+          action={
+            <>
+              <AttachButton draft={photos} disabled={reply.isPending || done} ctx={ctx} />
+              <CtaButton
+                label={recommended && text.trim() === recommended.trim() && !photos.photos.length ? ctx.t("judgment.sendRecommended") : ctx.t("judgment.sendReply")}
+                tone="primary"
+                // 보낸 뒤 상태가 다시 오기 전까지 카드가 남아 있다. 그동안 다시 눌러 같은 답장이 두 번 가지 않게 막는다.
+                disabled={!text.trim() || reply.isPending || done || photos.reading}
+                theme={ctx.theme}
+                onPress={() => reply.mutate({ text: text.trim(), images: photos.images })}
+              />
+            </>
+          }
+        />
+      </PhotoComposer>
       {judgment.reason ? (
         <Markdown
           source={judgment.reason}

@@ -1,5 +1,6 @@
 import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
+import { imagesSchema } from "./images";
 
 /**
  * 에이전트가 record_decision 으로 남기는 결정의 종류.
@@ -60,8 +61,8 @@ export const decisionSchema = decisionInputSchema.extend({
   at: z.string(),
   stop: z.boolean(),
   status: z.enum(DECISION_STATUSES),
-  /** 사람이 쓴 답이나 되돌리기 지시. */
-  reply: z.object({ text: z.string(), at: z.string() }).nullable().default(null),
+  /** 사람이 쓴 답이나 되돌리기 지시. 함께 보낸 사진은 장 수만 남긴다. 사진은 보낸 뒤 버린다(outbox). */
+  reply: z.object({ text: z.string(), at: z.string(), imageCount: z.number().int().min(0).default(0) }).nullable().default(null),
   /** 도구 호출 id. 플러그인 재시작으로 실패한 호출을 턴 끝에 다시 기록할 때 두 번 기록하지 않게 한다. */
   callId: z.string().nullable().default(null),
   /**
@@ -95,6 +96,8 @@ export const requestSchema = z.object({
   at: z.string(),
   sentAt: z.string().nullable().default(null),
   callId: z.string().nullable().default(null),
+  /** 사람이 요청에 붙인 사진 수. 사진은 outbox 에서 보낼 때까지만 있고, 기록에는 장 수만 남긴다. */
+  imageCount: z.number().int().min(0).default(0),
 });
 export type WorkRequest = z.output<typeof requestSchema>;
 
@@ -106,6 +109,8 @@ export const askSchema = z.object({
   at: z.string(),
   answer: z.string().nullable().default(null),
   answeredAt: z.string().nullable().default(null),
+  /** 물음에 붙인 사진 수. 사진 자체는 남기지 않는다. */
+  imageCount: z.number().int().min(0).default(0),
 });
 export type Ask = z.output<typeof askSchema>;
 
@@ -278,8 +283,19 @@ export const coordinatorSchema = z.object({
 export const digestSchema = z.object({ cycleId: z.string(), at: z.string(), agentId: z.string() });
 export type Digest = z.output<typeof digestSchema>;
 
-/** requestId 가 있으면 추가 요청이다. 보내면 그 요청이 sent 가 되고, 받기 전에 취소하면 여기서 뺀다. */
-export const outboxMessageSchema = z.object({ text: z.string(), at: z.string(), requestId: z.string().nullable().default(null) });
+/**
+ * requestId 가 있으면 추가 요청이다. 보내면 그 요청이 sent 가 되고, 받기 전에 취소하면 여기서 뺀다.
+ * images 는 함께 보낼 사진이다. 쉬기를 기다리는 동안 플러그인이 다시 시작돼도 잃지 않게 상태 파일에 두고, 보내면 메시지와 함께 지운다.
+ * id 는 이 메시지가 이번 전송에 실렸는지 가리는 데 쓴다. 이 칸이 생기기 전에 쌓인 메시지는 빈 id 다.
+ */
+export const outboxMessageSchema = z.object({
+  id: z.string().default(""),
+  text: z.string(),
+  at: z.string(),
+  requestId: z.string().nullable().default(null),
+  images: imagesSchema,
+});
+export type OutboxMessage = z.output<typeof outboxMessageSchema>;
 
 export const stateSchema = z.object({
   version: z.literal(1),
@@ -334,7 +350,7 @@ export const watchStateSubscription = defineSubscription({
 /** 멈춘 결정에 답한다. 같은 에이전트의 멈춘 결정을 한 번에 답한다. 에이전트는 그 답을 한 메시지로 받는다. */
 export const answerDecisionsRpc = defineRpc({
   name: "decisions.answer",
-  input: z.object({ agentId: z.string(), text: z.string().trim().min(1) }),
+  input: z.object({ agentId: z.string(), text: z.string().trim().min(1), images: imagesSchema }),
   output: z.object({ delivery: z.enum(["sent", "queued"]) }),
 });
 
@@ -348,6 +364,7 @@ export const reviewDecisionsRpc = defineRpc({
     decisionIds: z.array(z.string()).min(1),
     verdict: z.enum(["approved", "revert", "undo"]),
     text: z.string().trim().nullable().default(null),
+    images: imagesSchema,
   }),
   output: z.object({ delivery: z.enum(["sent", "queued", "none"]) }),
 });
@@ -355,13 +372,13 @@ export const reviewDecisionsRpc = defineRpc({
 /** 멈춘 결정 카드의 '질문하기'. 에이전트가 질문 창으로 물은 중이면 그 질문 창에 이 질문을 돌려보낸다. */
 export const askAgentRpc = defineRpc({
   name: "agents.ask",
-  input: z.object({ agentId: z.string(), text: z.string().trim().min(1) }),
+  input: z.object({ agentId: z.string(), text: z.string().trim().min(1), images: imagesSchema }),
   output: z.object({}),
 });
 
 export const sendInstructionRpc = defineRpc({
   name: "agents.instruct",
-  input: z.object({ agentId: z.string(), text: z.string().trim().min(1) }),
+  input: z.object({ agentId: z.string(), text: z.string().trim().min(1), images: imagesSchema }),
   output: z.object({ delivery: z.enum(["sent", "queued"]) }),
 });
 
@@ -374,7 +391,7 @@ export const summarizeRpc = defineRpc({
 /** 워크스페이스에 추가 요청을 넣는다. 받을 에이전트가 쉬면 바로, 일하는 중이면 턴이 끝난 뒤 받는다. */
 export const addRequestRpc = defineRpc({
   name: "requests.add",
-  input: z.object({ workspaceId: z.string(), agentId: z.string(), text: z.string().trim().min(1) }),
+  input: z.object({ workspaceId: z.string(), agentId: z.string(), text: z.string().trim().min(1), images: imagesSchema }),
   output: z.object({ delivery: z.enum(["sent", "queued"]) }),
 });
 
@@ -405,14 +422,14 @@ export const coordinatorDigestRpc = defineRpc({
 /** 코디네이터에게 사람이 쓴 말을 보낸다. 세션이 없으면 이때 만든다. */
 export const coordinatorSendRpc = defineRpc({
   name: "coordinator.send",
-  input: z.object({ text: z.string().trim().min(1) }),
+  input: z.object({ text: z.string().trim().min(1), images: imagesSchema }),
   output: z.object({ delivery: z.enum(["sent", "queued"]) }),
 });
 
 /** 판정 카드에서 사람이 쓴(또는 추천을 고친) 답장을 그 에이전트에게 보낸다. 보내면 판정은 내린다. */
 export const judgmentReplyRpc = defineRpc({
   name: "judgments.reply",
-  input: z.object({ agentId: z.string(), text: z.string().trim().min(1) }),
+  input: z.object({ agentId: z.string(), text: z.string().trim().min(1), images: imagesSchema }),
   output: z.object({ delivery: z.enum(["sent", "queued"]) }),
 });
 
@@ -426,7 +443,7 @@ export const judgmentDismissRpc = defineRpc({
 /** 사람이 할 일을 했다고 닫는다. 그 에이전트가 쉴 때 했다고 알린다. note 는 사람이 덧붙인 말(실행 결과 등)이다. */
 export const todoDoneRpc = defineRpc({
   name: "todos.done",
-  input: z.object({ id: z.string(), note: z.string().default("") }),
+  input: z.object({ id: z.string(), note: z.string().default(""), images: imagesSchema }),
   output: z.object({ delivery: z.enum(["sent", "queued"]) }),
 });
 

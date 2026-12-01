@@ -1,9 +1,59 @@
+import { randomUUID } from "node:crypto";
 import { CoordinatorError } from "../shared/errors";
-import { MESSAGE_SEPARATOR } from "../shared/messages";
+import { MAX_IMAGES, MAX_IMAGES_BYTES, type MessageImage, decodedBytes } from "../shared/images";
+import { MESSAGE_SEPARATOR, withImageNote } from "../shared/messages";
+import type { CoordinatorState, OutboxMessage } from "../shared/model";
 import type { PaseoApi } from "./paseo-api";
 import type { StateStore } from "./store";
 
 export type Delivery = "sent" | "queued";
+
+export interface DeliverOptions {
+  /** 추가 요청이면 그 id. 보내면 그 요청이 sent 가 된다. */
+  requestId?: string | null;
+  /** 함께 보낼 사진. RPC 경계에서 한도를 확인한 것이다. */
+  images?: readonly MessageImage[];
+}
+
+/**
+ * 한 번에 보낼 앞쪽 메시지. 쌓인 메시지는 한 전송으로 합치는데, 사진은 한 전송에도 메시지 하나와 같은 한도(4장, 12MiB)를 지킨다.
+ * 넘기 전까지 앞에서부터 모으고 나머지는 남긴다. 남은 것은 이 전송으로 시작된 턴이 끝날 때 나간다. 바로 이어 보내면 Paseo 가 사람의
+ * 메시지로 보고 방금 시작된 턴을 끊는다. 메시지 하나는 RPC 에서 한도 안으로 들어왔으므로 첫 메시지는 늘 실린다.
+ */
+export function nextBatch(messages: readonly OutboxMessage[]): OutboxMessage[] {
+  const batch: OutboxMessage[] = [];
+  let count = 0;
+  let bytes = 0;
+  for (const message of messages) {
+    count += message.images.length;
+    bytes += message.images.reduce((sum, image) => sum + decodedBytes(image.data), 0);
+    if (batch.length && (count > MAX_IMAGES || bytes > MAX_IMAGES_BYTES)) break;
+    batch.push(message);
+  }
+  return batch;
+}
+
+/**
+ * 합친 글과 사진. 여러 메시지를 합치면 사진이 어느 글에 붙었는지 사라지므로, 그때만 사진이 있는 글 끝에 몇 번째 사진인지 적는다.
+ */
+export function joinBatch(batch: readonly OutboxMessage[]): { text: string; images: MessageImage[] } {
+  let next = 1;
+  const parts = batch.map((item) => {
+    if (batch.length === 1 || !item.images.length) return item.text;
+    const numbers = item.images.map(() => next++);
+    return withImageNote(item.text, numbers);
+  });
+  return { text: parts.join(MESSAGE_SEPARATOR), images: batch.flatMap((item) => item.images) };
+}
+
+/**
+ * 화면에 보낼 상태. 화면은 outbox 를 그리지 않는데 사진은 장마다 몇 MB 라, 상태가 바뀔 때마다 구독하는 화면마다 실어 보내지 않게 뺀다.
+ */
+export function screenState(state: CoordinatorState): CoordinatorState {
+  const entries = Object.entries(state.outbox);
+  if (!entries.some(([, items]) => items.some((item) => item.images.length))) return state;
+  return { ...state, outbox: Object.fromEntries(entries.map(([agentId, items]) => [agentId, items.map((item) => ({ ...item, images: [] }))])) };
+}
 
 /** 받을 에이전트가 없다. 사람에게 알려야 한다. "대기 중"으로 보이고 사라지면 지시가 간 줄 안다. */
 export class AgentGoneError extends CoordinatorError {
@@ -44,17 +94,19 @@ export class Outbox {
     return snapshot;
   }
 
-  async deliver(paseo: PaseoApi, agentId: string, text: string, requestId: string | null = null): Promise<Delivery> {
-    const at = new Date().toISOString();
+  async deliver(paseo: PaseoApi, agentId: string, text: string, { requestId = null, images = [] }: DeliverOptions = {}): Promise<Delivery> {
+    const message: OutboxMessage = { id: randomUUID(), text, at: new Date().toISOString(), requestId, images: [...images] };
     await this.store.update((state) => ({
-      state: { ...state, outbox: { ...state.outbox, [agentId]: [...(state.outbox[agentId] ?? []), { text, at, requestId }] } },
+      state: { ...state, outbox: { ...state.outbox, [agentId]: [...(state.outbox[agentId] ?? []), message] } },
       result: undefined,
     }));
-    // 이미 내보내는 중이면 그 전송이 이 메시지를 가져갔을 수 있다. 끝난 뒤 남은 것이 있는지 다시 본다.
+    // 이미 내보내는 중이면 그 전송이 이 메시지를 가져갔을 수 있다. 끝난 뒤 이 메시지가 남았는지 다시 본다. 사진 한도 때문에 앞 메시지만
+    // 나가고 이 메시지는 다음 턴 끝을 기다릴 수 있어서, 무엇이든 보냈는지가 아니라 이 메시지가 남았는지로 가린다.
     const running = this.flushing.get(agentId);
     if (running) await running.catch(() => false);
-    if (!(await this.store.read()).outbox[agentId]?.length) return "sent";
-    return (await this.flush(paseo, agentId)) ? "sent" : "queued";
+    const waiting = async () => (await this.store.read()).outbox[agentId]?.some((item) => item.id === message.id) ?? false;
+    if (await waiting()) await this.flush(paseo, agentId);
+    return (await waiting()) ? "queued" : "sent";
   }
 
   /** 쌓인 메시지를 에이전트가 쉬고 있으면 보낸다. 보냈으면 true. 받을 에이전트가 없으면 버리고 AgentGoneError. */
@@ -77,13 +129,18 @@ export class Outbox {
     if (busy(snapshot)) return false;
     const taken = await this.store.update((state) => {
       const messages = state.outbox[agentId] ?? [];
-      if (!messages.length) return { state, result: [] };
+      if (!messages.length) return { state, result: [] as OutboxMessage[] };
+      const batch = nextBatch(messages);
+      const left = messages.slice(batch.length);
       const { [agentId]: _sent, ...rest } = state.outbox;
-      return { state: { ...state, outbox: rest }, result: messages };
+      return { state: { ...state, outbox: left.length ? { ...rest, [agentId]: left } : rest }, result: batch };
     });
     if (!taken.length) return false;
     try {
-      await paseo.agents.ref(agentId).send(taken.map((item) => item.text).join(MESSAGE_SEPARATOR));
+      // 보낸 메시지는 outbox 에서 빠지므로 사진도 상태 파일에서 사라진다. 요청·질문하기 기록에는 장 수만 남아 있다.
+      const { text, images } = joinBatch(taken);
+      if (images.length) await paseo.agents.ref(agentId).send(text, { images });
+      else await paseo.agents.ref(agentId).send(text);
       const requestIds = taken.map((item) => item.requestId).filter((id): id is string => Boolean(id));
       if (requestIds.length) await this.onSent(requestIds).catch((error) => console.error("[coordinator] could not mark requests sent", error));
       return true;

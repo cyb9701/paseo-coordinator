@@ -9,6 +9,16 @@ import { type Decision, decisionTitle, readAnswer } from "./model";
 /** 에이전트가 일하는 동안 쌓인 메시지는 쉴 때 이 구분선으로 이어 한 번에 보낸다. */
 export const MESSAGE_SEPARATOR = "\n\n---\n\n";
 
+/**
+ * 여러 메시지를 한 번에 보낼 때 사진이 붙은 메시지 끝에 적는 줄. 사진은 전송 하나에 모여 가서, 적지 않으면 어느 글의 사진인지 알 수 없다.
+ * readSentMessage 는 이 줄을 떼고 읽는다. 떼지 않으면 플러그인이 보낸 메시지를 알아보지 못해 사람이 쓴 글로 보인다.
+ */
+const IMAGE_NOTE = /\n\n\[Attached images: \d+(?:, \d+)*\]$/;
+
+export function withImageNote(text: string, numbers: readonly number[]): string {
+  return `${text}\n\n[Attached images: ${numbers.join(", ")}]`;
+}
+
 type Listed = Pick<Decision, "number" | "title" | "decision">;
 
 function list(decisions: readonly Listed[]): string {
@@ -134,7 +144,7 @@ function readPart(text: string): SentPart {
 }
 
 export function readSentMessage(text: string): SentPart[] {
-  return text.split(MESSAGE_SEPARATOR).map(readPart);
+  return text.split(MESSAGE_SEPARATOR).map((part) => readPart(part.replace(IMAGE_NOTE, "")));
 }
 
 /**

@@ -66,7 +66,7 @@ async function markAnswered(store: StateStore, id: string): Promise<void> {
     state: {
       ...state,
       decisions: state.decisions.map((item) =>
-        item.id === id ? { ...item, status: "answered" as const, reply: { text: ANSWERED_IN_CONVERSATION, at } } : item,
+        item.id === id ? { ...item, status: "answered" as const, reply: { text: ANSWERED_IN_CONVERSATION, at, imageCount: 0 } } : item,
       ),
     },
     result: undefined,

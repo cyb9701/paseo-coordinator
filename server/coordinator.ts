@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { CoordinatorError } from "../shared/errors";
+import type { MessageImage } from "../shared/images";
 import { factMessage } from "../shared/messages";
 import { type CoordinatorState, type Judgment, judgmentInputSchema } from "../shared/model";
 import type { CoordinatorSettings, Language } from "../shared/settings";
@@ -426,7 +427,7 @@ export async function requestDigest(paseo: PaseoApi, deps: CoordinatorDeps, home
  * 코디네이터에게 보낸다. 처음 누를 때 세션을 만들면 세션이 아직 시작하는 중이라 바쁘게 보인다. 그대로 두면 대기열은 턴 끝이나 1분 주기에서야
  * 나가서, 처음 누른 사람이 한참 기다린다. 몇 초 동안 다시 본다.
  */
-export async function sendToCoordinator(paseo: PaseoApi, outbox: Outbox, agentId: string, text: string): Promise<"sent" | "queued"> {
-  if ((await outbox.deliver(paseo, agentId, text)) === "sent") return "sent";
+export async function sendToCoordinator(paseo: PaseoApi, outbox: Outbox, agentId: string, text: string, images: readonly MessageImage[] = []): Promise<"sent" | "queued"> {
+  if ((await outbox.deliver(paseo, agentId, text, { images })) === "sent") return "sent";
   return (await outbox.flushAfterTurn(paseo, agentId).catch(() => false)) ? "sent" : "queued";
 }
