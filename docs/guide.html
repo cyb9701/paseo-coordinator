@@ -113,7 +113,7 @@
 </head>
 <body>
 <main>
-  <div class="eyebrow">paseo-coordinator · 2026-11-28 기준 · 한 장 요약</div>
+  <div class="eyebrow">paseo-coordinator · 2026-12-01 기준 · 한 장 요약</div>
   <h1>Coordinator 시스템 한눈에 보기</h1>
   <p class="lead">여러 워크스페이스의 에이전트 중 <b>지금 나를 기다리는 일</b>을 인박스 한곳에 카드로 모으고, 내 답을 에이전트가 쉴 때 전합니다. 일은 사람이 시작하고, 플러그인은 지켜보고 모으고 전달만 합니다.</p>
   <nav class="toc">
@@ -134,8 +134,8 @@
       <div class="col">
         <div class="col-title">카드를 만드는 쪽</div>
         <div class="box code"><b>플러그인 코드</b><small>기계 신호 → 카드 (모델 호출 없음, 항상)</small></div>
-        <div class="box finder"><b>질문 찾기 에이전트</b><small>끝난 턴마다 → 판정 카드 · 내가 할 일 카드 (항상 켜짐)</small></div>
-        <div class="box coord"><b>코디네이터 세션</b><small>다이제스트를 누를 때만 → 판정·보고 검토·사실 대답</small></div>
+        <div class="box finder"><b>질문 찾기 에이전트</b><small>끝난 턴마다 → 판정 카드 · 내가 할 일 카드 · 사실 질문이면 종류와 대상만 (항상 켜짐)</small></div>
+        <div class="box coord"><b>코디네이터 세션</b><small>다이제스트를 누를 때만 → 판정·보고 검토</small></div>
         <div class="box summary"><b>요약 에이전트</b><small>멈춘 결정·실패한 턴 → 카드 제목과 출처가 붙은 배경</small></div>
       </div>
       <div class="arrow"><span>→</span></div>
@@ -167,7 +167,8 @@
           <dt>모델</dt><dd>코디네이터 모델 · 일회용 · 동시 2개</dd>
           <dt>하는 일</dt><dd>그 세션 하나를 읽고 question / idle 판정 → 카드. 마지막 메시지에서 사람의 계정·자격 증명·기기나 바깥 사람이 필요한 일 → 내가 할 일 카드 (다른 카드가 있거나 에이전트가 다시 일해도). 커밋·푸시·테스트처럼 에이전트가 할 수 있는 일은 뽑지 않음</dd>
           <dt>읽는 것</dt><dd>이 턴의 대화 + 질문 창에서 고른 답. 다른 에이전트·하위 에이전트의 보고는 사람 말이 아님. 긴 메시지는 가운데를 줄여 끝을 남김 (아래 5 · 대화 재료)</dd>
-          <dt>말 걸기</dt><dd class="no-talk">안 함 (카드만)</dd>
+          <dt>사실 질문</dt><dd>브랜치 · PR · 바뀐 파일 · 파일을 바꾼 워크스페이스 중 하나만 물으면 종류와 대상(목록에서 고른 워크스페이스 id, 또는 경로)만 냄. 값은 쓰지 않음</dd>
+          <dt>말 걸기</dt><dd class="no-talk">안 함 (사실 대답은 플러그인 코드가 값을 읽어 보냄)</dd>
         </dl>
       </div>
       <div class="agent">
@@ -175,8 +176,8 @@
         <dl>
           <dt>언제</dt><dd>다이제스트를 누를 때마다 새로 뜸 · 이전 세션 archive</dd>
           <dt>모델</dt><dd>코디네이터 모델 (기본 sonnet)</dd>
-          <dt>하는 일</dt><dd>완료 보고 검토, 놓친 세션 판정, 사실 질문 대답, 사람의 질문에 답하기</dd>
-          <dt>말 걸기</dt><dd class="yes">사실 대답만 (그 다이제스트 안에서)</dd>
+          <dt>하는 일</dt><dd>완료 보고 검토, 놓친 세션 판정, 사람의 질문에 답하기</dd>
+          <dt>말 걸기</dt><dd class="no-talk">안 함 (사실 대답 <code>answer_fact</code> 는 2026-12-01 에 뺌)</dd>
         </dl>
       </div>
       <div class="agent">
@@ -192,11 +193,12 @@
         <h4><span class="dot" style="background:var(--muted)"></span>플러그인 코드</h4>
         <dl>
           <dt>언제</dt><dd>항상 · 모델 호출 없음</dd>
-          <dt>하는 일</dt><dd>도구·지침 붙이기, 멈춤 판정, 카드 모으기, git 으로 변경·겹침 재기, PR 상태 읽기, 답 전달</dd>
+          <dt>하는 일</dt><dd>도구·지침 붙이기, 멈춤 판정, 카드 모으기, git 으로 변경·겹침 재기, PR 상태 읽기, 답 전달, 질문 찾기가 고른 사실의 값을 새로 읽어 정해진 글로 답하기</dd>
+          <dt>말 걸기</dt><dd class="yes">사람의 답과 사실 대답 (쉴 때만)</dd>
         </dl>
       </div>
     </div>
-    <p class="muted" style="margin-top:10px">코디네이터 세션·질문 찾기·요약 에이전트는 모두 <code>~/.paseo/plugin-data/paseo-coordinator/coordinator</code> 워크스페이스 하나(프로젝트 <code>coordinator</code>)에서 돕니다. 질문 찾기·요약은 숨은(background) 에이전트이고 도구 없이 받은 글만 읽습니다. 코디네이터는 자기 도구 4개(<code>read_sessions</code> <code>record_judgment</code> <code>answer_fact</code> <code>review_reports</code>)만 쓸 수 있습니다.</p>
+    <p class="muted" style="margin-top:10px">코디네이터 세션·질문 찾기·요약 에이전트는 모두 <code>~/.paseo/plugin-data/paseo-coordinator/coordinator</code> 워크스페이스 하나(프로젝트 <code>coordinator</code>)에서 돕니다. 질문 찾기·요약은 숨은(background) 에이전트이고 도구 없이 받은 글만 읽습니다. 코디네이터는 자기 도구 3개(<code>read_sessions</code> <code>record_judgment</code> <code>review_reports</code>)만 쓸 수 있습니다.</p>
   </section>
 
   <section id="cards">
@@ -215,6 +217,7 @@
         <tr><td><b>어긋난 보고</b></td><td><span class="pill p-gray">코드</span> → <span class="pill p-green">코디네이터</span> 검토</td><td><code>done</code> 보고를 코디네이터가 다이제스트에서 needsPerson 으로 봄(대화와 어긋남, 잘못된 길일 수 있음)</td><td><span class="pill p-yellow">확인 필요</span></td><td>보고마다 1</td></tr>
         <tr><td><b>완료 보고</b></td><td><span class="pill p-gray">코드</span></td><td><code>report_work</code> 를 <code>done</code> 으로 남김. 카드를 만들지 않고 진행 현황 에이전트 카드에 제목 한 줄. 코디네이터가 verified 면 닫음</td><td><span class="pill p-gray">안 보임</span></td><td>—</td></tr>
         <tr><td><b>판정: idle</b></td><td><span class="pill p-purple">질문 찾기</span> / <span class="pill p-green">코디네이터</span></td><td>사람이 할 일 없음</td><td><span class="pill p-gray">안 보임</span></td><td>—</td></tr>
+        <tr><td><b>대신 답한 사실</b></td><td><span class="pill p-purple">질문 찾기</span> → <span class="pill p-gray">코드</span></td><td>에이전트가 브랜치 · PR · 바뀐 파일 · 파일을 바꾼 워크스페이스 하나만 물음. 코드가 값을 새로 읽어 에이전트에게 바로 답함(카드 아님). 읽지 못하면 판정: question 카드</td><td><span class="pill p-gray">맨 아래 기록 (최근 5건)</span></td><td>세지 않음</td></tr>
       </tbody>
     </table>
     </div>
@@ -263,15 +266,13 @@
           <div class="node">사람이 <code>다이제스트 요청</code></div>
           <div class="down">↓</div>
           <div class="node q">코디네이터가 일하는 중?</div>
-          <div class="split"><div class="node"><div class="label">예</div>버튼 막힘 <code>다이제스트 처리 중…</code></div><div class="node"><div class="label">아니오</div>이전 세션 archive, 새 세션 + 주기 id ↓</div></div>
+          <div class="split"><div class="node"><div class="label">예</div>버튼 막힘 <code>다이제스트 처리 중…</code></div><div class="node"><div class="label">아니오</div>이전 세션 archive, 새 세션 ↓</div></div>
           <div class="down">↓</div>
           <div class="node">① 열린 완료 보고 검토 → verified 는 닫음, needsPerson 은 확인 필요로 (막힌 보고는 검토하지 않음)</div>
           <div class="down">↓</div>
-          <div class="node">② 판정이 필요한 세션 읽기 → question / idle</div>
+          <div class="node">② 판정이 필요한 세션 읽기 → question / idle (에이전트에게 말 걸지 않음)</div>
           <div class="down">↓</div>
-          <div class="node">③ 순수 사실 질문은 직접 답함 (60분, 세션마다 1번)</div>
-          <div class="down">↓</div>
-          <div class="node">④ 요약을 세션에 남김 → <code>코디네이터 열기</code>로 읽음</div>
+          <div class="node">③ 요약을 세션에 남김 → <code>코디네이터 열기</code>로 읽음</div>
         </div>
       </div>
 
@@ -313,12 +314,14 @@
         </ul>
       </div>
       <div class="rule">
-        <h4>사실 대답 (코디네이터만)</h4>
+        <h4>사실 대답 (질문 찾기가 고르고 코드가 답함)</h4>
         <ul>
-          <li>사람이 누른 다이제스트의 주기 id · 60분 안</li>
-          <li>그 주기에서 세션마다 한 번</li>
-          <li>어느 브랜치, 어느 파일, PR 상태 같은 사실만</li>
-          <li>"결정이 아니라 정보"라고 표시해서 보냄</li>
+          <li>닫힌 목록: <code>branch</code> · <code>pullRequest</code> · <code>changedFiles</code> · <code>fileChangedBy</code>. 고를 것·승인·권한이 섞이면 카드</li>
+          <li>질문 찾기는 종류와 대상만: 프롬프트의 워크스페이스 목록(id·이름만)에서 고른 id, 또는 경로</li>
+          <li>값은 코드가 새로 읽음(Paseo 목록 새로 받기, git 캐시 건너뛰기). PR 은 에이전트가 물은 뒤 Paseo 가 GitHub 에서 읽은 것만</li>
+          <li>정해진 글: 대상 · 값 · 출처 · 읽은 시각, "결정이 아니라 정보"</li>
+          <li>목록 밖 대상 · 읽지 못한 값 → 보통 질문 카드, 보내지 않음. 판정 중 대화가 바뀜 → 보내지 않음</li>
+          <li>2026-11-28 의 "질문 찾기는 말 걸지 않음"을 이 사실들만 뒤집음 (2026-12-01)</li>
         </ul>
       </div>
       <div class="rule">
@@ -378,7 +381,7 @@
         </ul>
       </div>
     </div>
-    <div class="never" style="margin-top:14px"><b>하지 않는 것</b> · 일 계획·분할·작업자 배정 · 승인·선택지 고르기·완료 인정 · 질문 찾기가 에이전트에게 말 걸기 · 코디네이터를 자동으로 깨우기 · PR 머지 · 브랜치 삭제 · 사용자 워크스페이스 archive</div>
+    <div class="never" style="margin-top:14px"><b>하지 않는 것</b> · 일 계획·분할·작업자 배정 · 승인·선택지 고르기·완료 인정 · 모델이 쓴 글을 에이전트에게 보내기 · 사실 대답 밖에서 에이전트에게 말 걸기 · 코디네이터를 자동으로 깨우기 · PR 머지 · 브랜치 삭제 · 사용자 워크스페이스 archive</div>
     <p class="muted" style="margin-top:10px">판정은 모델이 하므로 틀릴 수 있습니다(안 물었는데 카드, 물었는데 놓침). 확실한 것은 기계 신호 카드입니다.</p>
   </section>
 
@@ -391,8 +394,8 @@
       <dt>멈춘 / 진행한 결정</dt><dd>사람이 정해야 해서 기다리는 결정 / 기록하고 계속한 결정</dd>
       <dt>판정</dt><dd>질문 찾기나 코디네이터가 세션마다 남기는 결론: question(내 답 필요) · idle(할 일 없음, 일을 마쳤다는 것도 여기)</dd>
       <dt>추천 답장</dt><dd>question 카드에 미리 들어 있는 답장 초안. 고쳐서 보내며, 보내는 글은 사람의 말로 그대로 감</dd>
-      <dt>다이제스트</dt><dd>사람이 누르는 한 번의 점검. 완료 보고 검토 + 놓친 세션 판정 + 사실 대답</dd>
-      <dt>주기 (cycleId)</dt><dd>다이제스트마다 새로 만드는 id. 사실 대답은 이 안에서만</dd>
+      <dt>다이제스트</dt><dd>사람이 누르는 한 번의 점검. 완료 보고 검토 + 놓친 세션 판정</dd>
+      <dt>사실 대답</dt><dd>에이전트의 사실 질문(브랜치 · PR · 바뀐 파일 · 파일을 바꾼 워크스페이스)에 코드가 읽은 값으로 답한 메시지. 인박스 맨 아래 <code>대신 답한 사실</code>에 남고 숫자에 세지 않음</dd>
       <dt>대화 지문</dt><dd>읽은 대화로 만든 짧은 해시. 판정할 때 대화가 바뀌었으면 거절하는 데 씀</dd>
       <dt>작업 보고</dt><dd>워커가 <code>report_work</code> 로 남기는 완료·막힘 보고. 막힘은 내 결정 필요 카드, 완료는 코디네이터가 어긋난다고 볼 때만 확인 필요 카드. 카드 제목은 한 줄 <code>title</code>, 본문은 <code>summary</code></dd>
       <dt>내가 할 일</dt><dd>워커가 사람에게 맡긴 일(사람의 계정이 필요한 명령, secret 등록, 업체에 계정 요청). 인박스의 따로 된 구역. 워커는 기다리지 않고 진행</dd>

@@ -14,7 +14,7 @@ function prBase(entry: WorkspaceEntry): string | null {
   return pr && !pr.isMerged && pr.state.toLowerCase() === "open" ? pr.baseRefName : null;
 }
 
-function pullRequestOf(entry: WorkspaceEntry): PullRequest | null {
+export function pullRequestOf(entry: WorkspaceEntry): PullRequest | null {
   const pr = entry.githubRuntime?.pullRequest;
   if (!pr) return null;
   return {
@@ -31,6 +31,12 @@ function pullRequestOf(entry: WorkspaceEntry): PullRequest | null {
   };
 }
 
+/** 상태를 읽는 워크스페이스: 지켜보는 프로젝트의 git 워크스페이스 중 사람이 보고 archive 하는 중이 아닌 것. 사실 대답도 같은 범위를 쓴다. */
+export function watchedEntries(entries: readonly WorkspaceEntry[], projectIds: readonly string[]): WorkspaceEntry[] {
+  const watched = new Set(projectIds);
+  return entries.filter((entry) => watched.has(entry.projectId) && !entry.archivingAt && !entry.background && entry.projectKind === "git");
+}
+
 /**
  * 지켜보는 프로젝트의 워크스페이스마다 바뀐 파일, PR 상태, 같은 프로젝트의 다른 워크스페이스와 겹치는 파일을 낸다.
  * PR 상태는 Paseo 가 워크스페이스에 붙여 주는 GitHub 정보를 읽기만 한다. 플러그인은 PR 을 만들거나 머지하지 않는다.
@@ -42,28 +48,31 @@ export class WorkspaceStatusReader {
 
   constructor(private readonly directory: WorkspaceDirectory) {}
 
+  /**
+   * force 면 캐시도, 이미 돌고 있는 읽기도 쓰지 않고 새로 읽는다. 돌고 있는 읽기는 이 호출보다 먼저 시작해 그 사이 바뀐 것을 놓칠 수 있다.
+   * 사람이 새로 읽기를 누를 때와 에이전트의 사실 질문에 답할 때 쓴다.
+   */
   async read(paseo: PaseoApi, projectIds: readonly string[], force = false): Promise<WorkspaceStatus[]> {
     const key = [...projectIds].sort().join(",");
     const hit = this.cached.get(key);
     if (!force && hit && Date.now() - hit.at < TTL_MS) return hit.value;
     const pending = this.loading.get(key);
-    if (pending) return pending;
-    const job = this.compute(paseo, projectIds, force)
+    if (pending && !force) return pending;
+    const job: Promise<WorkspaceStatus[]> = this.compute(paseo, projectIds, force)
       .then((value) => {
         this.cached.set(key, { at: Date.now(), value });
         return value;
       })
-      .finally(() => this.loading.delete(key));
+      .finally(() => {
+        if (this.loading.get(key) === job) this.loading.delete(key);
+      });
     this.loading.set(key, job);
     return job;
   }
 
   private async compute(paseo: PaseoApi, projectIds: readonly string[], fresh: boolean): Promise<WorkspaceStatus[]> {
     if (!projectIds.length) return [];
-    const watched = new Set(projectIds);
-    const entries = (await this.directory.list(paseo, fresh)).filter(
-      (entry) => watched.has(entry.projectId) && !entry.archivingAt && !entry.background && entry.projectKind === "git",
-    );
+    const entries = watchedEntries(await this.directory.list(paseo, fresh), projectIds);
     const statuses = await mapLimited(entries, GIT_LANES, (entry) => this.one(entry));
     // 같은 파일을 고치는 워크스페이스. 머지할 때 충돌하거나 한쪽 결정이 다른 쪽을 덮을 수 있다.
     for (const status of statuses) {
