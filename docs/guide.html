@@ -141,8 +141,9 @@
       <div class="arrow"><span>→</span></div>
       <div class="col">
         <div class="col-title">사람이 보는 쪽 (인박스)</div>
-        <div class="box react"><b>내 결정 필요</b><small>일이 멈춰 나를 기다림 · 인박스 탭·사이드바 숫자에 셈</small></div>
-        <div class="box review"><b>확인 필요</b><small>일은 계속됨 · 나중에 몰아서 확인 · 인박스 탭·사이드바 숫자에 셈</small></div>
+        <div class="box react"><b>내 결정 필요</b><small>일이 멈춰 나를 기다림 (막힌 보고 포함) · 인박스 탭·사이드바 숫자에 셈</small></div>
+        <div class="box review"><b>내가 할 일</b><small>에이전트가 맡긴 일 · 에이전트는 기다리지 않고 진행 중 · 인박스 탭·사이드바 숫자에 셈</small></div>
+        <div class="box review"><b>확인 필요</b><small>에이전트가 스스로 정한 결정, 대화와 어긋난 보고 · 되돌리거나 방향을 바꿀 것 · 인박스 탭·사이드바 숫자에 셈</small></div>
         <div class="box person"><b>사람의 답</b><small>outbox → 에이전트가 쉴 때 메시지 하나로</small></div>
       </div>
     </div>
@@ -164,7 +165,7 @@
         <dl>
           <dt>언제</dt><dd>정상으로 끝난 턴마다 · 항상 켜짐 (이미 읽은 메시지는 건너뜀)</dd>
           <dt>모델</dt><dd>코디네이터 모델 · 일회용 · 동시 2개</dd>
-          <dt>하는 일</dt><dd>그 세션 하나를 읽고 question / review / idle 판정 → 카드. 마지막 메시지에서 사람에게 맡긴 일 → 내가 할 일 카드 (다른 카드가 있거나 에이전트가 다시 일해도)</dd>
+          <dt>하는 일</dt><dd>그 세션 하나를 읽고 question / idle 판정 → 카드. 마지막 메시지에서 사람의 계정·자격 증명·기기나 바깥 사람이 필요한 일 → 내가 할 일 카드 (다른 카드가 있거나 에이전트가 다시 일해도). 커밋·푸시·테스트처럼 에이전트가 할 수 있는 일은 뽑지 않음</dd>
           <dt>읽는 것</dt><dd>이 턴의 대화 + 질문 창에서 고른 답. 다른 에이전트·하위 에이전트의 보고는 사람 말이 아님. 긴 메시지는 가운데를 줄여 끝을 남김 (아래 5 · 대화 재료)</dd>
           <dt>말 걸기</dt><dd class="no-talk">안 함 (카드만)</dd>
         </dl>
@@ -174,7 +175,7 @@
         <dl>
           <dt>언제</dt><dd>다이제스트를 누를 때마다 새로 뜸 · 이전 세션 archive</dd>
           <dt>모델</dt><dd>코디네이터 모델 (기본 sonnet)</dd>
-          <dt>하는 일</dt><dd>보고 검토, 놓친 세션 판정, 사실 질문 대답, 사람의 질문에 답하기</dd>
+          <dt>하는 일</dt><dd>완료 보고 검토, 놓친 세션 판정, 사실 질문 대답, 사람의 질문에 답하기</dd>
           <dt>말 걸기</dt><dd class="yes">사실 대답만 (그 다이제스트 안에서)</dd>
         </dl>
       </div>
@@ -208,10 +209,11 @@
         <tr><td><b>에러</b></td><td><span class="pill p-gray">코드</span></td><td>턴 실패. 모든 프로젝트</td><td><span class="pill p-red">내 결정 필요</span></td><td>에이전트마다 1</td></tr>
         <tr><td><b>멈춘 결정</b></td><td><span class="pill p-gray">코드</span> + <span class="pill p-yellow">요약</span></td><td><code>record_decision</code> 이 멈춤 규칙에 걸림 (아래 5). 턴이 끝나거나 질문 창이 뜰 때까지 <code>기록하는 중</code>으로 접힘</td><td><span class="pill p-red">내 결정 필요</span></td><td>에이전트마다 1</td></tr>
         <tr><td><b>판정: question</b></td><td><span class="pill p-purple">질문 찾기</span> / <span class="pill p-green">코디네이터</span></td><td>에이전트가 말로 사람에게 묻고 턴을 끝냄 (위 카드가 없을 때)</td><td><span class="pill p-red">내 결정 필요</span></td><td>에이전트마다 1</td></tr>
-        <tr><td><b>작업 보고</b></td><td><span class="pill p-gray">코드</span> → <span class="pill p-green">코디네이터</span> 검토</td><td><code>report_work</code> 를 남김(한 줄 제목 + 보고 내용). 코디네이터가 verified 로 확인하면 닫힘</td><td><span class="pill p-yellow">확인 필요</span></td><td>보고마다 1</td></tr>
-        <tr><td><b>내가 할 일</b></td><td><span class="pill p-gray">코드</span> / <span class="pill p-purple">질문 찾기</span></td><td><code>request_action</code> 을 남김, 또는 질문 찾기가 턴 끝 메시지에서 뽑음 (같은 제목은 한 번). <code>했음</code> → 닫고 에이전트에게 알림 · <code>내리기</code> → 알리지 않고 닫음</td><td><span class="pill p-yellow">확인 필요</span></td><td>할 일마다 1</td></tr>
-        <tr><td><b>판정: review</b></td><td><span class="pill p-purple">질문 찾기</span> / <span class="pill p-green">코디네이터</span></td><td>에이전트가 끝났다고 하거나 확인할 결과를 냄</td><td><span class="pill p-yellow">확인 필요</span></td><td>에이전트마다 1</td></tr>
+        <tr><td><b>막힌 보고</b></td><td><span class="pill p-gray">코드</span></td><td><code>report_work</code> 를 <code>blocked</code> 로 남김(한 줄 제목 + 막힌 이유). 사람이 <code>확인함</code>을 누를 때까지</td><td><span class="pill p-red">내 결정 필요</span></td><td>보고마다 1</td></tr>
+        <tr><td><b>내가 할 일</b></td><td><span class="pill p-gray">코드</span> / <span class="pill p-purple">질문 찾기</span></td><td><code>request_action</code> 을 남김, 또는 질문 찾기가 턴 끝 메시지에서 뽑음 (사람의 계정·자격 증명·기기·바깥 연락이 필요한 일만, 같은 제목은 한 번). <code>했음</code> → 닫고 에이전트에게 알림 · <code>내리기</code> → 알리지 않고 닫음</td><td><span class="pill p-yellow">내가 할 일</span></td><td>할 일마다 1</td></tr>
         <tr><td><b>진행한 결정</b></td><td><span class="pill p-gray">코드</span></td><td><code>record_decision</code> 이 멈춤 규칙에 안 걸림</td><td><span class="pill p-yellow">확인 필요</span></td><td>결정마다 1</td></tr>
+        <tr><td><b>어긋난 보고</b></td><td><span class="pill p-gray">코드</span> → <span class="pill p-green">코디네이터</span> 검토</td><td><code>done</code> 보고를 코디네이터가 다이제스트에서 needsPerson 으로 봄(대화와 어긋남, 잘못된 길일 수 있음)</td><td><span class="pill p-yellow">확인 필요</span></td><td>보고마다 1</td></tr>
+        <tr><td><b>완료 보고</b></td><td><span class="pill p-gray">코드</span></td><td><code>report_work</code> 를 <code>done</code> 으로 남김. 카드를 만들지 않고 진행 현황 에이전트 카드에 제목 한 줄. 코디네이터가 verified 면 닫음</td><td><span class="pill p-gray">안 보임</span></td><td>—</td></tr>
         <tr><td><b>판정: idle</b></td><td><span class="pill p-purple">질문 찾기</span> / <span class="pill p-green">코디네이터</span></td><td>사람이 할 일 없음</td><td><span class="pill p-gray">안 보임</span></td><td>—</td></tr>
       </tbody>
     </table>
@@ -245,13 +247,13 @@
           <div class="node q">실패한 턴?</div>
           <div class="split"><div class="node"><div class="label">예</div><span class="pill p-red">에러 카드</span> + 요약</div><div class="node"><div class="label">아니오</div>계속 ↓</div></div>
           <div class="down">↓</div>
-          <div class="node q">이미 카드가 있나? (권한·질문 창·멈춘 결정·열린 보고)</div>
+          <div class="node q">이미 카드가 있나? (권한·질문 창·멈춘 결정·막힌 보고)</div>
           <div class="split"><div class="node"><div class="label">예</div>그 카드로 답함 · 판정 안 함 · 할 일만 뽑음</div><div class="node"><div class="label">아니오</div><span class="pill p-purple">질문 찾기</span>가 대화를 읽음 ↓</div></div>
           <div class="down">↓</div>
           <div class="node">마지막 메시지에 사람에게 맡긴 일? → <span class="pill p-yellow">내가 할 일 카드</span> (위 판정 여부와 관계없이 · 대화가 바뀌어도 남김)</div>
           <div class="down">↓</div>
           <div class="node q">판정하는 동안 대화가 그대로인가?</div>
-          <div class="split"><div class="node"><div class="label">아니오</div>결과 버림</div><div class="node"><div class="label">예</div>question · review 카드 (idle 은 숨김)</div></div>
+          <div class="split"><div class="node"><div class="label">아니오</div>결과 버림</div><div class="node"><div class="label">예</div>question 카드 (idle 은 숨김)</div></div>
         </div>
       </div>
 
@@ -263,9 +265,9 @@
           <div class="node q">코디네이터가 일하는 중?</div>
           <div class="split"><div class="node"><div class="label">예</div>버튼 막힘 <code>다이제스트 처리 중…</code></div><div class="node"><div class="label">아니오</div>이전 세션 archive, 새 세션 + 주기 id ↓</div></div>
           <div class="down">↓</div>
-          <div class="node">① 열린 보고 검토 → verified 는 닫음, needsPerson 은 남김</div>
+          <div class="node">① 열린 완료 보고 검토 → verified 는 닫음, needsPerson 은 확인 필요로 (막힌 보고는 검토하지 않음)</div>
           <div class="down">↓</div>
-          <div class="node">② 판정이 필요한 세션 읽기 → question / review / idle</div>
+          <div class="node">② 판정이 필요한 세션 읽기 → question / idle</div>
           <div class="down">↓</div>
           <div class="node">③ 순수 사실 질문은 직접 답함 (60분, 세션마다 1번)</div>
           <div class="down">↓</div>
@@ -306,7 +308,7 @@
         <ul>
           <li>지켜보는 프로젝트의 사람이 보는 세션</li>
           <li>쉬는 중 (idle)</li>
-          <li>권한·질문 창·에러·멈춘 결정·열린 보고가 없음</li>
+          <li>권한·질문 창·에러·멈춘 결정·막힌 보고가 없음 (완료 보고는 막지 않음)</li>
           <li>읽은 뒤 대화가 안 바뀜 (대화 지문 비교)</li>
         </ul>
       </div>
@@ -331,18 +333,19 @@
       <div class="rule">
         <h4>카드가 내려가는 때</h4>
         <ul>
-          <li>판정: 그 에이전트의 다음 턴이 끝남 · 답장/내리기/확인함</li>
+          <li>판정: 그 에이전트의 다음 턴이 끝남 · 답장/내리기</li>
           <li>내가 할 일: 했음(에이전트에게 알림) · 내리기</li>
-          <li>보고: verified 또는 사람이 확인함</li>
+          <li>보고: 막힌 보고·어긋난 보고는 사람이 확인함 · 완료 보고는 코디네이터가 verified</li>
           <li>에이전트·워크스페이스 archive → 관련 카드 정리</li>
         </ul>
       </div>
       <div class="rule">
         <h4>숫자</h4>
         <ul>
-          <li>내 결정 필요: 멈춘 결정·에러·question 은 에이전트마다 1, 권한은 요청마다 1. 접힌 멈춘 결정 카드도 셈</li>
-          <li>확인 필요: 진행한 결정은 결정마다 1, 보고·review·내가 할 일은 건마다 1</li>
-          <li>인박스 탭 = 내 결정 필요 + 확인 필요</li>
+          <li>내 결정 필요: 멈춘 결정·에러·question 은 에이전트마다 1, 권한·막힌 보고는 건마다 1. 접힌 멈춘 결정 카드도 셈</li>
+          <li>내가 할 일: 할 일마다 1</li>
+          <li>확인 필요: 진행한 결정은 결정마다 1, 어긋난 보고는 건마다 1. 검토 전 완료 보고는 세지 않음</li>
+          <li>인박스 탭 = 내 결정 필요 + 내가 할 일 + 확인 필요</li>
           <li>사이드바 = 인박스 탭 + 추가 요청 탭(에이전트의 제안)</li>
         </ul>
       </div>
@@ -376,13 +379,13 @@
       <dt>카드</dt><dd>인박스에 뜨는 사람의 할 일 한 장</dd>
       <dt>기계 신호</dt><dd>권한 요청, 질문 창, 에러, <code>record_decision</code>, <code>report_work</code>, <code>request_action</code> 처럼 코드가 확실히 알 수 있는 것</dd>
       <dt>멈춘 / 진행한 결정</dt><dd>사람이 정해야 해서 기다리는 결정 / 기록하고 계속한 결정</dd>
-      <dt>판정</dt><dd>질문 찾기나 코디네이터가 세션마다 남기는 결론: question(내 답 필요) · review(확인할 결과) · idle(할 일 없음)</dd>
+      <dt>판정</dt><dd>질문 찾기나 코디네이터가 세션마다 남기는 결론: question(내 답 필요) · idle(할 일 없음, 일을 마쳤다는 것도 여기)</dd>
       <dt>추천 답장</dt><dd>question 카드에 미리 들어 있는 답장 초안. 고쳐서 보내며, 보내는 글은 사람의 말로 그대로 감</dd>
-      <dt>다이제스트</dt><dd>사람이 누르는 한 번의 점검. 보고 검토 + 놓친 세션 판정 + 사실 대답</dd>
+      <dt>다이제스트</dt><dd>사람이 누르는 한 번의 점검. 완료 보고 검토 + 놓친 세션 판정 + 사실 대답</dd>
       <dt>주기 (cycleId)</dt><dd>다이제스트마다 새로 만드는 id. 사실 대답은 이 안에서만</dd>
       <dt>대화 지문</dt><dd>읽은 대화로 만든 짧은 해시. 판정할 때 대화가 바뀌었으면 거절하는 데 씀</dd>
-      <dt>작업 보고</dt><dd>워커가 <code>report_work</code> 로 남기는 완료·막힘 보고. 카드 제목은 한 줄 <code>title</code>, 본문은 <code>summary</code></dd>
-      <dt>내가 할 일</dt><dd>워커가 사람에게 맡긴 일(명령 실행, secret 등록, 업체에 계정 요청). 워커는 기다리지 않고 진행</dd>
+      <dt>작업 보고</dt><dd>워커가 <code>report_work</code> 로 남기는 완료·막힘 보고. 막힘은 내 결정 필요 카드, 완료는 코디네이터가 어긋난다고 볼 때만 확인 필요 카드. 카드 제목은 한 줄 <code>title</code>, 본문은 <code>summary</code></dd>
+      <dt>내가 할 일</dt><dd>워커가 사람에게 맡긴 일(사람의 계정이 필요한 명령, secret 등록, 업체에 계정 요청). 인박스의 따로 된 구역. 워커는 기다리지 않고 진행</dd>
       <dt>outbox</dt><dd>에이전트에게 보낼 메시지 대기열. 쉴 때만 내보냄</dd>
     </dl>
   </section>
