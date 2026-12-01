@@ -62,8 +62,8 @@ export default function contribute(server: PluginServerContext) {
   const actions: Actions = new Actions(store, outbox);
   const coordinatorDeps = { store, outbox, directory, statuses, readSettings };
   const autoJudge = new AutoJudge(coordinatorDeps, home, () => appLanguage());
-  const boardTools = coordinatorTools(coordinatorDeps);
-  /** 코디네이터 세션인지. 라벨이 없는 hook 입력도 있어서 저장한 id 로도 본다. */
+  const chatTools = coordinatorTools(coordinatorDeps);
+  /** 코디네이터 대화 세션인지. 라벨이 없는 hook 입력도 있어서 저장한 id 로도 본다. */
   const isCoordinator = async (agent: { id?: string; agentId?: string; labels?: Readonly<Record<string, string>>; metadata?: Readonly<Record<string, unknown>> }) =>
     isCoordinatorAgent(agent) || (await store.read()).coordinator.agentId === (agent.agentId ?? agent.id);
   const logFailure = (what: string) => (error: unknown) => console.error(`[coordinator] ${what} failed`, error);
@@ -100,12 +100,12 @@ export default function contribute(server: PluginServerContext) {
   });
 
   server.addHook("agent.open.before", async ({ request }, { paseo }) => {
-    // 상주 코디네이터: 판정·검토 도구와 지침을 붙인다. 지침은 저장하지 않아서 고치면 다음 열기부터 적용된다.
+    // 코디네이터 대화 세션: 읽기 도구(read_sessions, read_records)와 지침을 붙인다. 지침은 저장하지 않아서 고치면 다음 열기부터 적용된다.
     if (request.purpose === "interactive" && !request.background && (await isCoordinator(request))) {
       const values = await readSettings().catch(() => null);
       return {
         ...request,
-        tools: [...request.tools, ...boardTools],
+        tools: [...request.tools, ...chatTools],
         appendSystemPrompt: [...(request.appendSystemPrompt ?? []), coordinatorCharter(values ? outputLanguage(values, await appLanguage()) : await appLanguage())],
       };
     }
@@ -170,10 +170,10 @@ export default function contribute(server: PluginServerContext) {
     }
     const respond = (response: { behavior: "allow" } | { behavior: "deny"; message: string }) =>
       paseo.agents.ref(agent.id).respondToPermission({ requestId: request.id, response }).catch(logFailure("answer permission"));
-    // 코디네이터는 자기 도구만 쓴다. 파일을 고치거나 명령을 돌리거나 다른 에이전트를 움직이는 일은 사람의 확인 없이 하지 않는다.
+    // 코디네이터 대화 세션은 자기 읽기 도구만 쓴다. 파일을 고치거나 명령을 돌리거나 다른 에이전트를 움직이는 일은 사람의 확인 없이 하지 않는다.
     if (await isCoordinator(agent)) {
       if (request.kind === "tool" && COORDINATOR_TOOL_NAMES.some((tool) => isPluginTool(request.name, tool))) await respond({ behavior: "allow" });
-      else await respond({ behavior: "deny", message: `The coordinator only uses its board tools (${COORDINATOR_TOOL_NAMES.join(", ")}). Ask the user for anything else.` });
+      else await respond({ behavior: "deny", message: `The coordinator chat only uses its read-only tools (${COORDINATOR_TOOL_NAMES.join(", ")}). Ask the user for anything else.` });
       return;
     }
     // 요약 에이전트와 턴마다 도는 코디네이터는 받은 글만 정리한다. 어떤 도구도 쓰지 않는다.
@@ -235,7 +235,7 @@ export default function contribute(server: PluginServerContext) {
   });
 
   // 답을 기다리던 에이전트가 archive 되면 그 카드는 답할 곳이 없다. 사람의 인박스에 영영 남지 않게 내린다.
-  // 판정과 보고도 받을 곳이 없어지므로 내린다. 코디네이터 세션이 archive 되면 다음에 누를 때 새로 만든다.
+  // 판정과 보고도 받을 곳이 없어지므로 내린다. 코디네이터 대화 세션이 archive 되면 다음 메시지 때 새로 만든다.
   server.addHook("agent.archive.after", async ({ agent }) => {
     await store.update((state) => {
       const waiting = state.decisions.some((item) => item.agentId === agent.id && item.status === "waiting");
@@ -287,7 +287,7 @@ export default function contribute(server: PluginServerContext) {
           judgments: state.judgments.filter((item) => item.workspaceId !== workspace.id),
           reports: state.reports.map((item) => (item.workspaceId === workspace.id && !item.closed ? { ...item, closed: true } : item)),
           todos: state.todos.map((item) => (item.workspaceId === workspace.id && item.status === "open" ? { ...item, status: "dismissed" as const } : item)),
-          // 코디네이터 워크스페이스를 사람이 archive 했으면 다음에 누를 때 새로 만든다.
+          // 코디네이터 워크스페이스를 사람이 archive 했으면 다음에 필요할 때(턴 끝 코디네이터, 요약, 메시지) 새로 만든다.
           coordinator: home ? { workspaceId: null, agentId: null } : state.coordinator,
         },
         result: undefined,

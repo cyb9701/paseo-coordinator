@@ -14,7 +14,7 @@ import { CodeBox, CtaButton, ErrorLine, SPACE, TextBox, type ViewContext, lineHe
 /**
  * 에이전트가 사람에게 맡긴 일 한 건(명령 실행, secret 등록, 업체에 계정 요청 등). 제목이 할 일이고, 그 아래 설명과 그대로 실행할 명령이다.
  * 에이전트는 기다리지 않고 진행했으므로, '했음'을 누르면 카드를 닫고 덧붙인 말과 함께 했다고 알린다. 에이전트가 쉴 때 받는다.
- * 질문 찾기가 메시지에서 뽑은 일은 모델이 읽은 것이라 틀릴 수 있어서 머리에 그렇다고 적는다. 틀렸으면 '내리기'로 알리지 않고 닫는다.
+ * 코디네이터가 메시지에서 뽑은 일은 모델이 읽은 것이라 틀릴 수 있어서 머리에 그렇다고 적는다. 틀렸으면 '내리기'로 알리지 않고 닫는다.
  */
 export function TodoCard({ todo, ctx }: { todo: Todo; ctx: ViewContext }) {
   const doneCall = useRpc(todoDoneRpc);

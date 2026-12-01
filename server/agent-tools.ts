@@ -194,7 +194,7 @@ export function decisionTools(store: StateStore, context: DecisionContext) {
   return [record, followup, report, action];
 }
 
-/** 같은 일인지. 질문 찾기가 에이전트가 도구로 남긴 일을 또 뽑거나, 같은 일을 다른 말로 뽑아도 제목이 같으면 한 번만 남긴다. */
+/** 같은 일인지. 코디네이터가 에이전트가 도구로 남긴 일을 또 뽑거나, 같은 일을 다른 말로 뽑아도 제목이 같으면 한 번만 남긴다. */
 function sameTitle(a: string, b: string): boolean {
   const norm = (text: string) => text.toLowerCase().replace(/[\s"'`.,:;!?()\[\]]/g, "");
   return norm(a) === norm(b);
@@ -202,7 +202,7 @@ function sameTitle(a: string, b: string): boolean {
 
 /**
  * 사람이 할 일을 남긴다. 그 에이전트에 같은 제목의 열린 할 일이 있거나, 같은 callId·messageKey 로 이미 남겼으면 남기지 않고 null 이다.
- * 확인을 저장하는 자리에서 해야 턴 끝의 다시 기록하기와 질문 찾기가 겹쳐도 한 번만 남는다.
+ * 확인을 저장하는 자리에서 해야 턴 끝의 다시 기록하기와 코디네이터가 겹쳐도 한 번만 남는다.
  */
 export async function saveTodo(
   store: StateStore,
@@ -271,7 +271,7 @@ export function relativeTo(cwd: string, file: string): string {
 
 /**
  * 이 에이전트의 열린 막힌 보고 중 before(밀리초) 보다 먼저 남긴 것을 닫는다. 막힌 보고는 사람이 '확인함'을 누를 때까지 '내 결정 필요'에
- * 남고, 그동안 질문 찾기는 카드가 있다고 그 에이전트를 건너뛴다(waitingOnPerson). 에이전트가 답을 받고 다시 일해 끝낸 뒤에도 닫히지 않아,
+ * 남고, 그동안 코디네이터는 카드가 있다고 그 에이전트를 건너뛴다(waitingOnPerson). 에이전트가 답을 받고 다시 일해 끝낸 뒤에도 닫히지 않아,
  * 이미 풀린 막힘이 카드로 남고 그 뒤의 질문은 카드가 되지 않았다(사용자 결정, 2026-12-01: 다시 보고하거나 새 메시지를 받고 턴을 끝내면 닫는다).
  * 닫힌 보고도 진행 현황의 에이전트 카드에 마지막 보고로 보인다(latestReport).
  */

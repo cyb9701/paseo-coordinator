@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readFile, readdir, stat, writeFile } from "node:fs/prom
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ANSWERED_IN_QUESTION_WINDOW, type DecisionInput, type WorkspaceStatus, addRequestRpc, awaitsReview, blockedReports, composeAnswer, latestReport, needsPersonReports, readAnswer, reportSchema } from "../shared/model";
+import { ANSWERED_IN_QUESTION_WINDOW, type DecisionInput, type Judgment, type WorkspaceStatus, addRequestRpc, awaitsReview, blockedReports, composeAnswer, latestReport, needsPersonReports, readAnswer, reportSchema } from "../shared/model";
 import type { MessageImage } from "../shared/images";
 import { Actions, answerFromQuestion } from "../server/actions";
 import { agentInstructions, closeAnsweredBlockedReports, decisionTools, handOverDecisions, parentOf, recordDecision, relativeTo, saveReport, saveSuggestion, saveTodo, shouldStop } from "../server/agent-tools";
@@ -879,22 +879,30 @@ async function boardSetup(agents: Parameters<typeof boardPaseo>[0]) {
   const directory = new WorkspaceDirectory();
   const values = { projectIds: ["p1"], summary: { enabled: true, model: "claude/claude-haiku-5-5", effort: null }, coordinator: { model: "claude/claude-sonnet-5-5", effort: null }, outputLanguage: "auto" as const };
   const deps = { store, outbox: new Outbox(store), directory, statuses: new WorkspaceStatusReader(directory), readSettings: async () => values };
-  const [read, judge, review] = coordinatorTools(deps);
+  const [read, records] = coordinatorTools(deps);
   const ctx = (agentId = "coord") => ({ agent: { id: agentId, workspaceId: "wc" }, paseo: fake.paseo, signal: new AbortController().signal }) as never;
   const call = async (tool: typeof read, input: unknown, agentId?: string) => JSON.parse((await tool!.execute(input, ctx(agentId))).text ?? "null") as unknown;
   const run = async (tool: typeof read, input: unknown, agentId?: string) => (await tool!.execute(input, ctx(agentId))).text;
-  return { store, deps, fake, read: read!, judge: judge!, review: review!, call, run };
+  return { store, deps, fake, read: read!, records: records!, call, run };
 }
 
-test("the coordinator lists only managed sessions and reads one with an evidence id", async () => {
+const boardEvidence = [{ basis: "verified" as const, text: "npm test passed" }];
+
+/** 판정을 상태에 바로 남긴다. 턴마다 도는 코디네이터가 남기는 것과 같은 모양이다. */
+async function saveJudgment(store: StateStore, judgment: Partial<Judgment> & Pick<Judgment, "agentId" | "evidenceId">) {
+  const full: Judgment = { kind: "question", question: "Which branch?", recommendation: "Use main.", reason: "Repo default", needsInput: null, options: [], workspaceId: "w1", projectId: "p1", at: "2026-12-01T03:00:00.000Z", ...judgment };
+  await store.update((state) => ({ state: { ...state, judgments: [...state.judgments.filter((item) => item.agentId !== full.agentId), full] }, result: undefined }));
+}
+
+test("the coordinator chat lists only managed sessions and reads one with an evidence id", async () => {
   const { read, call, run } = await boardSetup([
     { id: "a1", workspaceId: "w1" },
     { id: "a2", workspaceId: "w1", status: "running" },
     { id: "a3", workspaceId: "w9" },
     { id: "a4", workspaceId: "w1", background: true },
   ]);
-  const listing = (await call(read, {})) as { agentId: string; needsJudgment: boolean }[];
-  assert.deepEqual(listing.map((item) => [item.agentId, item.needsJudgment]), [["a1", true], ["a2", false]]);
+  const listing = (await call(read, {})) as { agentId: string; workspaceId: string; status: string }[];
+  assert.deepEqual(listing.map((item) => [item.agentId, item.workspaceId, item.status]), [["a1", "w1", "idle"], ["a2", "w1", "running"]]);
   const one = (await call(read, { agentId: "a1" })) as { evidenceId: string; turns: unknown[] };
   assert.equal(one.evidenceId.length, 16);
   assert.equal(one.turns.length, 2);
@@ -903,45 +911,71 @@ test("the coordinator lists only managed sessions and reads one with an evidence
   await assert.rejects(run(read, {}, "old-coordinator"), /no longer the coordinator/);
 });
 
-test("a judgment needs fresh evidence, an idle session and the fields of its kind", async () => {
-  const { store, read, judge, call, run, fake } = await boardSetup([{ id: "a1", workspaceId: "w1" }]);
+test("the record reader returns what was recorded for a session or a workspace, with the conversation each judgment was made on", async () => {
+  const { store, fake, read, records, call, run } = await boardSetup([
+    { id: "a1", workspaceId: "w1" },
+    { id: "a2", workspaceId: "w1" },
+  ]);
   const { evidenceId } = (await call(read, { agentId: "a1" })) as { evidenceId: string };
-  await assert.rejects(run(judge, { agentId: "a1", evidenceId, kind: "question", question: "Which branch?" }), /recommendation or needsInput/);
-  // '확인할 결과' 판정은 없앴다. 도구 입력에서 받지 않는다.
-  assert.equal(judge.input.safeParse({ agentId: "a1", evidenceId, kind: "review", check: "Open the PR" }).success, false);
-  await run(judge, { agentId: "a1", evidenceId, kind: "question", question: "Which branch?", recommendation: "Use main.", reason: "Repo default" });
-  assert.equal((await store.read()).judgments[0]!.recommendation, "Use main.");
-  // 대화가 바뀐 뒤에 쓴 판정은 받지 않는다.
+  await saveJudgment(store, { agentId: "a1", evidenceId });
+  await saveJudgment(store, { agentId: "a2", evidenceId: "conversation-moved-on", kind: "idle", question: null, recommendation: null, reason: null });
+  const done = await saveReport(store, "a1", where, { status: "done", title: "Endpoints added", summary: "Added endpoints", evidence: boardEvidence, files: ["/repo/src/a.ts"] });
+  await store.update((state) => ({
+    state: { ...state, reports: state.reports.map((item) => (item.id === done!.id ? { ...item, review: { verdict: "needsPerson" as const, note: "Two tests fail in the conversation.", at: "t" } } : item)) },
+    result: undefined,
+  }));
+  const decision = await recordDecision(store, "a1", where, { ...base, title: "Delete is soft", kind: "data" });
+  await saveTodo(store, "a1", where, { title: "Set the cron secret", detail: "Sync fails with 401.", command: null }, { source: "judge", messageKey: "k1" });
+  await store.update((state) => ({
+    state: { ...state, facts: [{ id: "f1", agentId: "a1", workspaceId: "w1", target: { kind: "branch" as const, workspaceId: "w1" }, text: "Branch of workspace \"feature\": feat/x", at: "t" }] },
+    result: undefined,
+  }));
+  const forAgent = (await call(records, { agentId: "a1" })) as {
+    judgments: { agentId: string; question: string; reason: string; evidence: { evidenceId: string; current: boolean; turns?: { role: string; text: string }[] } }[];
+    reports: { id: string; files: string[]; review: { verdict: string; note: string } | null }[];
+    facts: { target: unknown; text: string }[];
+    tasks: { title: string; source: string; status: string }[];
+    decisions: { number: number; title: string; status: string; stop: boolean }[];
+  };
+  // 판정이 본 대화를 그대로 준다. 그래서 "왜 이 카드를 만들었어?"에 근거를 인용할 수 있다.
+  assert.deepEqual(
+    forAgent.judgments.map((item) => [item.agentId, item.question, item.reason, item.evidence.evidenceId, item.evidence.current]),
+    [["a1", "Which branch?", "Repo default", evidenceId, true]],
+  );
+  assert.deepEqual(forAgent.judgments[0]!.evidence.turns!.map((item) => [item.role, item.text]), [["user", "Add delete endpoints"], ["agent", "Which branch should I base this on?"]]);
+  assert.deepEqual(forAgent.reports.map((item) => [item.id, item.files, item.review?.verdict, item.review?.note]), [[done!.id, ["src/a.ts"], "needsPerson", "Two tests fail in the conversation."]]);
+  assert.deepEqual(forAgent.facts.map((item) => [item.target, item.text]), [[{ kind: "branch", workspaceId: "w1" }, "Branch of workspace \"feature\": feat/x"]]);
+  assert.deepEqual(forAgent.tasks.map((item) => [item.title, item.source, item.status]), [["Set the cron secret", "judge", "open"]]);
+  assert.deepEqual(forAgent.decisions.map((item) => [item.number, item.title, item.status, item.stop]), [[decision.number, "Delete is soft", "waiting", true]]);
+  // 워크스페이스로 읽으면 그 워크스페이스의 모든 세션 기록이 온다. 대화가 바뀐 판정은 바뀌었다고만 알리고 지금 대화를 근거처럼 주지 않는다.
+  const forWorkspace = (await call(records, { workspaceId: "w1" })) as { judgments: { agentId: string; evidence: { current: boolean; turns?: unknown } }[] };
+  assert.deepEqual(forWorkspace.judgments.map((item) => [item.agentId, item.evidence.current, "turns" in item.evidence]), [["a1", true, true], ["a2", false, false]]);
+  // 판정 뒤에 a1 의 대화가 바뀌었다.
   fake.timeline.a1 = "Now I need the API key.";
-  await assert.rejects(run(judge, { agentId: "a1", evidenceId, kind: "idle" }), /changed since you read it/);
-  // 멈춘 결정이 있는 세션은 이미 카드가 있다.
-  const fresh = (await call(read, { agentId: "a1" })) as { evidenceId: string };
-  await recordDecision(store, "a1", where, { ...base, kind: "api" });
-  await assert.rejects(run(judge, { agentId: "a1", evidenceId: fresh.evidenceId, kind: "idle" }), /already has a card/);
+  const later = (await call(records, { agentId: "a1" })) as { judgments: { evidence: { current: boolean } }[] };
+  assert.equal(later.judgments[0]!.evidence.current, false);
+  assert.deepEqual(await call(records, { workspaceId: "w9" }), { judgments: [], reports: [], facts: [], tasks: [], decisions: [] });
+  await assert.rejects(run(records, {}), /agentId or a workspaceId/);
+  // 읽기만 한다.
+  const before = JSON.stringify(await store.read());
+  await call(records, { workspaceId: "w1" });
+  assert.equal(JSON.stringify(await store.read()), before);
+  await assert.rejects(run(records, { agentId: "a1" }, "old-coordinator"), /no longer the coordinator/);
 });
 
-test("reports: the coordinator reviews only finished work, needsPerson ones go to the person, blocked ones wait for the person to close them", async () => {
-  const { store, deps, review, call, run } = await boardSetup([{ id: "a1", workspaceId: "w1" }]);
-  const evidence = [{ basis: "verified" as const, text: "npm test passed" }];
-  const r1 = await saveReport(store, "a1", where, { status: "done", title: "Endpoints added", summary: "Added endpoints", evidence, files: ["/repo/src/a.ts"] });
-  const r2 = await saveReport(store, "a1", where, { status: "done", title: "Paging added", summary: "Added paging", evidence, files: [] });
-  const r3 = await saveReport(store, "a1", where, { status: "blocked", title: "Blocked on API key", summary: "Need API key", evidence, files: [] });
-  assert.deepEqual(r1!.files, ["src/a.ts"]);
-  // 막힌 보고는 이미 내 결정 필요에 있다. 코디네이터의 검토 목록에 없고 검토도 받지 않는다.
-  const listed = (await call(review, {})) as { title: string | null }[];
-  assert.deepEqual(listed.map((item) => item.title), ["Endpoints added", "Paging added"]);
-  await assert.rejects(run(review, { reportId: r3!.id, verdict: "verified" }), /not an open report of finished work/);
-  // 검토 전 완료 보고는 카드가 아니다.
-  assert.deepEqual(needsPersonReports(await store.read()), []);
-  await run(review, { reportId: r1!.id, verdict: "verified", note: "tests shown" });
-  await run(review, { reportId: r2!.id, verdict: "needsPerson", note: "no test run in the conversation" });
-  const state = await store.read();
-  assert.deepEqual(needsPersonReports(state).map((item) => item.id), [r2!.id]);
-  assert.deepEqual(blockedReports(state).map((item) => item.id), [r3!.id]);
-  assert.equal(((await call(review, {})) as unknown[]).length, 0);
+test("the person closes a disputed report of finished work and a blocked report with Checked", async () => {
+  const { store, deps } = await boardSetup([{ id: "a1", workspaceId: "w1" }]);
+  const disputed = await saveReport(store, "a1", where, { status: "done", title: "Paging added", summary: "Added paging", evidence: boardEvidence, files: [] });
+  await store.update((state) => ({
+    state: { ...state, reports: state.reports.map((item) => (item.id === disputed!.id ? { ...item, review: { verdict: "needsPerson" as const, note: "no test run", at: "t" } } : item)) },
+    result: undefined,
+  }));
+  const blocked = await saveReport(store, "a2", where, { status: "blocked", title: "Blocked on API key", summary: "Need API key", evidence: boardEvidence, files: [] });
+  assert.deepEqual(needsPersonReports(await store.read()).map((item) => item.id), [disputed!.id]);
+  assert.deepEqual(blockedReports(await store.read()).map((item) => item.id), [blocked!.id]);
   const actions = new Actions(store, deps.outbox);
-  await actions.closeReport(r2!.id);
-  await actions.closeReport(r3!.id);
+  await actions.closeReport(disputed!.id);
+  await actions.closeReport(blocked!.id);
   assert.deepEqual(needsPersonReports(await store.read()), []);
   assert.deepEqual(blockedReports(await store.read()), []);
 });
@@ -1062,9 +1096,8 @@ test("reports saved before titles existed still load, with no title", () => {
 });
 
 test("replying to a judgment sends the person's text as is and drops the card", async () => {
-  const { store, deps, read, judge, call, run, fake } = await boardSetup([{ id: "a1", workspaceId: "w1" }]);
-  const { evidenceId } = (await call(read, { agentId: "a1" })) as { evidenceId: string };
-  await run(judge, { agentId: "a1", evidenceId, kind: "question", question: "Which branch?", recommendation: "Use main." });
+  const { store, deps, fake } = await boardSetup([{ id: "a1", workspaceId: "w1" }]);
+  await saveJudgment(store, { agentId: "a1", evidenceId: "e1" });
   const actions = new Actions(store, deps.outbox);
   await actions.replyJudgment(fake.paseo, "a1", "Use develop.");
   assert.deepEqual(fake.sent, [{ agentId: "a1", text: "Use develop." }]);
@@ -1072,14 +1105,16 @@ test("replying to a judgment sends the person's text as is and drops the card", 
   await assert.rejects(actions.replyJudgment(fake.paseo, "a1", "again"), (error) => readError(error).code === "noJudgment");
 });
 
-test("the coordinator only judges and reviews: no factual answers, no messages to agents", async () => {
-  // 사실 질문 대답은 질문 찾기와 서버로 옮겼다(사용자 결정, 2026-12-01). 코디네이터는 그 도구도, 그 지시도 받지 않는다.
+test("the coordinator chat session only reads: read_sessions and read_records, no judging, reviewing or messaging", async () => {
+  // 판정과 검토는 턴마다 도는 코디네이터의 프롬프트 하나로만 정한다(사용자 결정, 2026-12-01). 대화 세션에는 그 도구도, 그 기준도 없다.
   const { deps } = await boardSetup([]);
-  assert.deepEqual(coordinatorTools(deps).map((tool) => tool.name), ["read_sessions", "record_judgment", "review_reports"]);
+  assert.deepEqual(coordinatorTools(deps).map((tool) => tool.name), ["read_sessions", "read_records"]);
   const charter = coordinatorCharter("ko");
-  assert.match(charter, /in Korean/);
+  assert.match(charter, /Answer in Korean/);
   assert.match(charter, /never send messages to agents/);
-  assert.doesNotMatch(charter, /answer_fact|cycleId|factual/);
+  assert.match(charter, /Use only read_sessions and read_records/);
+  assert.doesNotMatch(charter, /record_judgment|review_reports|needsJudgment|evidenceId you read/);
+  assert.doesNotMatch(charter, /answer_fact|cycleId|digest/i);
   assert.doesNotMatch(charter, /assign_|create_agent/);
 });
 
@@ -1096,7 +1131,7 @@ test("the coordinator session is created without toolPolicy, with its tools allo
   assert.equal(await home.agent(paseo, values, "ko"), "coord-1");
   const config = (inputs[0] as { config: Record<string, unknown> }).config;
   assert.equal(config.toolPolicy, undefined);
-  assert.deepEqual((config.options as { allowedTools: string[] }).allowedTools, ["mcp__paseo__read_sessions", "mcp__paseo__record_judgment", "mcp__paseo__review_reports"]);
+  assert.deepEqual((config.options as { allowedTools: string[] }).allowedTools, ["mcp__paseo__read_sessions", "mcp__paseo__read_records"]);
   assert.equal((await store.read()).coordinator.agentId, "coord-1");
   assert.equal(created.length, 0);
   // Claude 는 auto 로 띄운다(사용자 결정). 도구 차단은 그대로 둔다.
