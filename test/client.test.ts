@@ -8,6 +8,7 @@ import { attentionCards, classifierFor, factsOf, forPerson, inboxCount, inboxGro
 import { decisionBadges, reportBadges, reviewBadges } from "../client/card-badges";
 import { boardCells, indexDecisions, pullRequestState, rowColumn, signals, sortRows, unexplainedFiles } from "../client/board";
 import { asksForStopped, errorHeadline, handedOver, summaryForError, summaryForStopped } from "../client/card-summaries";
+import { mustNotMiss, openSections } from "../client/stopped-brief";
 import { toAgentRef, toWorkspaceRef } from "../client/refs";
 import { breakSentences } from "../client/sentences";
 import { type Block, type Inline, parseInlineMarkdown, parseMarkdown, plainText, previewInline } from "../client/markdown";
@@ -199,6 +200,52 @@ test("a stopped card shows only the summary and questions that are about its dec
   // 에러 카드는 에러보다 1분 넘게 앞선 요약을 쓰지 않는다.
   assert.equal(summaryForError(stateWith({ summaries: [older] }), "a1", "2026-11-27T09:00:30Z")?.id, "s1");
   assert.equal(summaryForError(stateWith({ summaries: [older] }), "a1", "2026-11-27T09:02:00Z"), null);
+});
+
+test("must not miss: each assumption word for word, hard-to-undo decisions, files another workspace changed, failing checks; nothing from a model", () => {
+  const status = (patch: Partial<WorkspaceStatus>): WorkspaceStatus => ({
+    workspaceId: "w1",
+    projectId: "p1",
+    branch: null,
+    base: "main",
+    changedFiles: [],
+    pullRequest: null,
+    overlaps: [],
+    error: null,
+    ...patch,
+  });
+  const assumed = decision({ number: 7, status: "waiting", files: ["src/a.ts", "src/b.ts"], evidence: [{ basis: "verified", text: "read src/a.ts:10" }, { basis: "assumption", text: "Nobody calls **v1** any more." }] });
+  const never = decision({ number: 8, status: "waiting", title: "Drop the old table", reversible: "irreversible", files: ["db/schema.sql"] });
+  const costly = decision({ number: 9, status: "waiting", title: "Rename the API", reversible: "costly" });
+  const pr = { number: 42, url: "u", title: "t", state: "OPEN", isMerged: false, isDraft: false, mergeable: null, checks: "failure" as const, failedChecks: ["build", "lint"], reviewDecision: null };
+  const statuses = [
+    status({ changedFiles: ["src/a.ts"], pullRequest: pr }),
+    // 같은 프로젝트의 다른 워크스페이스가 이 결정들이 바꿀 파일을 이미 바꿨다. 이 워크스페이스에서 아직 바꾸지 않은 파일(src/b.ts, db/schema.sql)도 센다.
+    status({ workspaceId: "w2", changedFiles: ["src/b.ts", "db/schema.sql", "README.md"] }),
+    // 다른 프로젝트는 같은 경로라도 겹침이 아니다.
+    status({ workspaceId: "w3", projectId: "p2", changedFiles: ["src/a.ts"] }),
+  ];
+  assert.deepEqual(mustNotMiss([assumed, never, costly], statuses), [
+    { kind: "assumption", decision: 7, text: "Nobody calls **v1** any more." },
+    { kind: "undo", decision: 8, title: "Drop the old table", reversible: "irreversible" },
+    { kind: "undo", decision: 9, title: "Rename the API", reversible: "costly" },
+    { kind: "overlap", workspaceId: "w2", files: ["src/b.ts", "db/schema.sql"], decisions: [7, 8] },
+    { kind: "failingChecks", pullRequest: 42, names: ["build", "lint"] },
+  ]);
+  // 닫힌 PR 의 실패한 체크, 쉬운 결정, 확인한 근거만 있는 결정은 줄을 만들지 않는다. 워크스페이스 상태를 아직 읽지 못해도 결정 기록만으로 만든다.
+  const closed = [status({ pullRequest: { ...pr, state: "CLOSED" } })];
+  assert.deepEqual(mustNotMiss([decision({ status: "waiting" })], closed), []);
+  assert.deepEqual(mustNotMiss([assumed], undefined).map((item) => item.kind), ["assumption"]);
+  assert.deepEqual(mustNotMiss([], statuses), []);
+});
+
+test("a stopped card opens the background first, then what not to miss when there is any, then the question window or the proposals", () => {
+  const miss = [{ kind: "assumption" as const, decision: 1, text: "a" }];
+  assert.deepEqual(openSections(true, miss), ["background", "mustNotMiss", "questionWindow"]);
+  assert.deepEqual(openSections(false, miss), ["background", "mustNotMiss", "proposals"]);
+  // 질문 창이 떠 있으면 결정마다의 제안과 대안을 펼치지 않는다. 같은 것을 질문 창이 이미 묻는다.
+  assert.deepEqual(openSections(true, []), ["background", "questionWindow"]);
+  assert.deepEqual(openSections(false, []), ["background", "proposals"]);
 });
 
 test("a stopped card stays folded while the agent is still recording, until its turn ends or a question window opens", () => {
