@@ -67,7 +67,7 @@ export const decisionSchema = decisionInputSchema.extend({
   callId: z.string().nullable().default(null),
   /**
    * 에이전트가 멈춘 결정을 사람에게 넘긴 때: 이 결정 뒤에 턴이 끝났거나 질문 창이 떴다. 에이전트는 stop 을 받은 뒤 다른 결정을 더 기록하고
-   * 마지막에 한 번에 묻는다. 그 전에 카드를 펼치면 보는 도중에 결정이 늘고 대안 칩이 질문 창으로 바뀐다. 그래서 이 값이 없으면 카드를
+   * 마지막에 한 번에 묻는다. 그 전에 카드를 펼치면 보는 도중에 결정이 늘고 대안이 질문 창으로 바뀐다. 그래서 이 값이 없으면 카드를
    * '기록 중'으로 접는다. 이 값이 생기기 전에 기록된 결정과 넘기기 전에 플러그인이 멈춘 결정에는 없어서, 화면은 에이전트가 일하지 않으면
    * 이 값 없이도 펼친다(handedOver).
    */
@@ -133,15 +133,31 @@ export const questionWindowSchema = z.object({
 });
 export type QuestionWindow = z.output<typeof questionWindowSchema>;
 
+/**
+ * 배경 한 줄의 출처. request 는 사람의 메시지(질문 창에서 고른 답 포함), decision 은 기록된 결정(번호는 decision 칸),
+ * conversation 은 에이전트의 말과 에러, unknown 은 사람이 알아야 하는데 자료에 없는 것이다. 요약 모델이 짐작으로 채우지 않고
+ * '알 수 없음'이라고 쓰게 하고, 화면은 출처를 줄 앞에 작은 태그로 보인다(사용자 결정, 2026-12-01).
+ */
+export const BACKGROUND_SOURCES = ["request", "decision", "conversation", "unknown"] as const;
+
+export const backgroundLineSchema = z.object({
+  text: z.string(),
+  source: z.enum(BACKGROUND_SOURCES),
+  /** source 가 decision 일 때 그 결정의 번호. 모델이 빠뜨려도 요약 전체를 버리지 않게 비워 둘 수 있다. */
+  decision: z.number().int().nullable().default(null),
+});
+export type BackgroundLine = z.output<typeof backgroundLineSchema>;
+
+/**
+ * 요약 모델이 쓰는 것은 카드 제목(ask)과 배경 두세 줄뿐이다(사용자 결정, 2026-12-01). 예전의 before(긴 앞 상황 문단), after(선택지마다
+ * 뒤에 일어날 일), watchOut(주의)은 없앴다. 선택지의 결과는 모델이 지어 쓰면 안 되고, 주의할 것은 결정 기록과 git·PR 상태에서
+ * 모델 없이 만든다(client/stopped-brief.ts). 상태 파일에 남은 예전 요약은 그 칸이 버려지고 background 가 빈 채로 읽힌다.
+ */
 export const summaryResultSchema = z.object({
-  /** 여기까지 오게 된 앞 상황: 요청, 지금까지 한 일, 관련된 앞선 결정. */
-  before: z.string(),
-  /** 지금 사람이 정하거나 확인할 것. 한두 문장. */
+  /** 출처가 붙은 배경 두세 줄: 무엇을 요청받았고, 에이전트가 무엇을 했고, 어떤 앞선 결정이 관련되는지. */
+  background: z.array(backgroundLineSchema).default([]),
+  /** 지금 사람이 정하거나 확인할 것. 카드 제목으로 쓰는 한 문장. */
   ask: z.string(),
-  /** 답에 따라 뒤에 일어날 일. */
-  after: z.array(z.string()).default([]),
-  /** 놓치면 안 되는 것: 확인하지 않은 가정, 다른 워크스페이스와 겹침 등. */
-  watchOut: z.array(z.string()).default([]),
 });
 export type SummaryResult = z.output<typeof summaryResultSchema>;
 

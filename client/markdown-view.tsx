@@ -151,7 +151,7 @@ export function inlineMarkdown(source: string, ctx: ViewContext): { text: string
   return { text: plainText(inline), content: renderInline(inline, ctx) };
 }
 
-/** 글머리 목록. 항목마다 에이전트나 모델이 쓴 한 문단이다(요약의 '다음', 보고의 근거). */
+/** 글머리 목록. 항목마다 에이전트나 모델이 쓴 한 문단이다(보고의 근거). */
 export function MarkdownLines({ items, ctx, muted = false }: { items: readonly string[]; ctx: ViewContext; muted?: boolean }) {
   const size = muted ? ctx.fonts.meta : ctx.fonts.body;
   const style = { color: muted ? ctx.theme.colors.foregroundMuted : ctx.theme.colors.foreground, fontSize: size, lineHeight: lineHeight(size, muted ? "meta" : "body") };

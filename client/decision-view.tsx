@@ -85,7 +85,7 @@ function answerText(decision: Decision, text: string, ctx: ViewContext): string 
   return answer.note ? `${choice}\n${answer.note}` : choice;
 }
 
-/** 결정의 근거. 한 줄을 펼쳤을 때와 멈춘 결정 카드의 '근거 보기'에서 보인다. */
+/** 결정 기록 전체(무엇, 이유, 근거, 대안, 되돌리기 비용, 파일과 diff, 답). 한 줄을 펼쳤을 때와 멈춘 결정 카드의 '원문'에서 보인다. */
 export function DecisionDetails({ decision, ctx }: { decision: Decision; ctx: ViewContext }) {
   const assumptions = decision.evidence.filter((item) => item.basis === "assumption");
   const verified = decision.evidence.filter((item) => item.basis === "verified");

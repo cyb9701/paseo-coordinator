@@ -1,4 +1,4 @@
-import type { Decision, Report, Summary } from "../shared/model";
+import type { Decision, Report } from "../shared/model";
 import type { BadgeTone } from "./ui";
 
 /**
@@ -6,7 +6,7 @@ import type { BadgeTone } from "./ui";
  * 배지는 '천천히 읽어야 할 이유'만 담는다. 배지가 없는 카드는 빨리 넘겨도 된다는 신호라, 종류·파일 수 같은 정보는 넣지 않는다.
  */
 export interface BadgeSpec {
-  key: "assumption" | "assumptionCount" | "costly" | "irreversible" | "watchOut" | "destructive" | "blocked" | "unverified";
+  key: "assumption" | "assumptionCount" | "costly" | "irreversible" | "destructive" | "blocked" | "unverified";
   tone: BadgeTone;
   count?: number;
 }
@@ -22,12 +22,6 @@ export function decisionBadges(decisions: readonly Decision[]): BadgeSpec[] {
   if (decisions.some((item) => item.reversible === "irreversible")) badges.push({ key: "irreversible", tone: "danger" });
   else if (decisions.some((item) => item.reversible === "costly")) badges.push({ key: "costly", tone: "danger" });
   return badges;
-}
-
-/** 요약이 짚은 '놓치면 안 되는 것'(확인하지 않은 가정, 다른 워크스페이스와 겹침). 요약을 펼치지 않아도 있다는 것은 보이게 한다. */
-export function summaryBadges(summary: Summary | null): BadgeSpec[] {
-  const count = summary?.status === "done" ? (summary.result?.watchOut.length ?? 0) : 0;
-  return count ? [{ key: "watchOut", tone: "warning", count }] : [];
 }
 
 /** 확인할 결정 묶음. 일은 이미 진행됐으므로 가정에 기댄 결정이 몇 건인지가 먼저 볼 곳을 알려 준다. */

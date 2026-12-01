@@ -32,7 +32,7 @@ import {
 } from "./permissions";
 import { AnswerRow, type CardKind, type CardTopProps, InboxCard } from "./project-chip";
 import { Markdown } from "./markdown-view";
-import { SummaryBlock } from "./summary-view";
+import { BackgroundBlock } from "./summary-view";
 import { CodeBox, CtaButton, ErrorLine, Fold, SPACE, TextBox, type ViewContext, RADIUS, lineHeight } from "./ui";
 
 export interface CardAgent {
@@ -60,6 +60,61 @@ export function OpenAgentButton({ agent, ctx }: { agent: Pick<CardAgent, "agentI
   );
 }
 
+/**
+ * 고를 수 있는 선택지 한 줄: 이름과 그 아래 설명. 질문 창의 선택지와, 메시지로 물은 멈춘 결정의 대안이 같은 모양을 쓴다.
+ * 이름과 설명은 에이전트가 쓴 원문 그대로 둔다. 줄 수로 자르거나 문장마다 줄을 바꾸지 않는다. 사람은 에이전트가 사람에게 묻는 화면의
+ * 원문을 그대로 읽고 고르고 싶어 한다(사용자 결정, 2026-12-01).
+ */
+export function ChoiceRow({
+  label,
+  description,
+  descriptionLead,
+  active,
+  multi = false,
+  onPress,
+  ctx,
+}: {
+  label: string;
+  description?: string | null;
+  /** 설명 앞에 붙일 이름. 대안의 whyNot 처럼 설명이 '고르지 않은 이유'일 때 그 뜻을 밝힌다. */
+  descriptionLead?: string;
+  active: boolean;
+  multi?: boolean;
+  onPress(): void;
+  ctx: ViewContext;
+}) {
+  return (
+    <Pressable
+      accessibilityRole={multi ? "checkbox" : "radio"}
+      accessibilityState={{ checked: active }}
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={{
+        padding: 10,
+        borderRadius: RADIUS.md,
+        borderWidth: 1,
+        borderColor: active ? ctx.theme.colors.accent : ctx.theme.colors.border,
+        backgroundColor: active ? ctx.theme.colors.surface2 : ctx.theme.colors.surface0,
+        gap: SPACE.xxs,
+      }}
+    >
+      <Text style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, fontWeight: active ? "600" : "400" }}>
+        {active ? "● " : "○ "}
+        {label}
+      </Text>
+      {description ? (
+        <Markdown
+          source={description}
+          lead={descriptionLead}
+          sentences={false}
+          style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}
+          ctx={ctx}
+        />
+      ) : null}
+    </Pressable>
+  );
+}
+
 function QuestionForm({
   items,
   selected,
@@ -79,39 +134,23 @@ function QuestionForm({
     <View style={{ gap: SPACE.xl }}>
       {items.map((item) => (
         <View key={item.question} style={{ gap: SPACE.md }}>
-          {/* 에이전트의 질문은 길 때가 많다. 굵은 큰 글씨로 두면 벽처럼 보여서 본문 크기로 둔다. 짧은 머리말만 굵게 둔다. */}
+          {/* 에이전트의 질문은 길 때가 많다. 굵은 큰 글씨로 두면 벽처럼 보여서 본문 크기로 둔다. 짧은 머리말만 굵게 둔다.
+              질문은 에이전트가 쓴 원문 그대로 둔다. 자르거나 문장마다 줄을 바꾸지 않는다(사용자 결정, 2026-12-01). */}
           {item.header ? <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, fontWeight: "600" }}>{item.header}</Text> : null}
-          <Markdown source={item.question} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} ctx={ctx} />
+          <Markdown source={item.question} sentences={false} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} ctx={ctx} />
           {item.multiSelect ? <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{ctx.t("permission.multiSelect")}</Text> : null}
           <View style={{ gap: SPACE.sm }}>
-            {item.options.map((option) => {
-              const active = selected[item.question]?.includes(option.label) ?? false;
-              return (
-                <Pressable
-                  key={option.label}
-                  accessibilityRole={item.multiSelect ? "checkbox" : "radio"}
-                  accessibilityState={{ checked: active }}
-                  accessibilityLabel={option.label}
-                  onPress={() => onToggle(item.question, option.label, item.multiSelect)}
-                  style={{
-                    padding: 10,
-                    borderRadius: RADIUS.md,
-                    borderWidth: 1,
-                    borderColor: active ? ctx.theme.colors.accent : ctx.theme.colors.border,
-                    backgroundColor: active ? ctx.theme.colors.surface2 : ctx.theme.colors.surface0,
-                    gap: SPACE.xxs,
-                  }}
-                >
-                  <Text style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, fontWeight: active ? "600" : "400" }}>
-                    {active ? "● " : "○ "}
-                    {option.label}
-                  </Text>
-                  {option.description ? (
-                    <Markdown source={option.description} style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }} ctx={ctx} />
-                  ) : null}
-                </Pressable>
-              );
-            })}
+            {item.options.map((option) => (
+              <ChoiceRow
+                key={option.label}
+                label={option.label}
+                description={option.description}
+                active={selected[item.question]?.includes(option.label) ?? false}
+                multi={item.multiSelect}
+                onPress={() => onToggle(item.question, option.label, item.multiSelect)}
+                ctx={ctx}
+              />
+            ))}
           </View>
           {item.allowOther ? (
             <TextInput
@@ -284,7 +323,8 @@ export function PermissionBody({ request, agent, ctx }: { request: PermissionReq
 }
 
 /**
- * 실패한 턴. 제목은 요약의 할 일, 없으면 에러 원문의 첫 줄이다. 원문 전체와 앞뒤 상황은 접어 둔다.
+ * 실패한 턴. 제목은 요약의 할 일, 없으면 에러 원문의 첫 줄이다. 그 아래 멈춘 결정 카드와 같은 배경(출처가 붙은 두세 줄)을 둔다.
+ * 원문 전체는 접어 둔다.
  * 요청 한도나 네트워크처럼 다시 하면 풀리는 에러가 많아, 칸을 비우고 누르면 이어서 하라고 보낸다. 다른 지시를 쓰면 그 글을 보낸다.
  */
 function ErrorCard({ message, agent, ctx }: { message: string | null; agent: CardAgent; ctx: ViewContext }) {
@@ -294,13 +334,10 @@ function ErrorCard({ message, agent, ctx }: { message: string | null; agent: Car
   const [note, setNote] = useState("");
   const photos = usePhotos();
   const current = summaryForError(state, agent.agentId, agent.since);
-  const before = current?.status === "done" ? (current.result?.before ?? null) : null;
   const title = errorHeadline(current, message) ?? ctx.t("permission.errorNoMessage");
   return (
     <InboxCard head={agentHead("error", title, agent)} ctx={ctx}>
-      {before ? (
-        <Markdown source={before} lines={2} ctx={ctx} style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} />
-      ) : null}
+      <BackgroundBlock summary={current} agentId={agent.agentId} ctx={ctx} />
       <PhotoComposer draft={photos} ctx={ctx}>
         <AnswerRow
           ctx={ctx}
@@ -325,10 +362,7 @@ function ErrorCard({ message, agent, ctx }: { message: string | null; agent: Car
       <Fold
         ctx={ctx}
         leading={<OpenAgentButton agent={agent} ctx={ctx} />}
-        items={[
-          { label: ctx.t("errorCard.raw"), content: <CodeBox text={message ?? ctx.t("permission.errorNoMessage")} ctx={ctx} maxHeight={200} /> },
-          { label: ctx.t("stopped.context"), content: <SummaryBlock summary={current} agentId={agent.agentId} ctx={ctx} /> },
-        ]}
+        items={[{ label: ctx.t("errorCard.raw"), content: <CodeBox text={message ?? ctx.t("permission.errorNoMessage")} ctx={ctx} maxHeight={200} /> }]}
       />
     </InboxCard>
   );
