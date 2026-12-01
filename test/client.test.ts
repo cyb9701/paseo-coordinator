@@ -14,7 +14,7 @@ import { breakSentences } from "../client/sentences";
 import { type Block, type Inline, parseInlineMarkdown, parseMarkdown, plainText, previewInline } from "../client/markdown";
 import { checkPhotos, photoType } from "../client/photos";
 import { openRequestCounts, pickRecipient, requestsByWorkspace } from "../client/requests";
-import { isDestructiveCommand, type PermissionRequest } from "../client/permissions";
+import { isDestructiveCommand, questionResponse, type PermissionRequest } from "../client/permissions";
 
 // 화면 로직은 React 없이 시험한다. .tsx 는 이 파일들을 그리기만 한다.
 
@@ -610,4 +610,12 @@ test("photos: PNG, JPEG and WebP only, at most 4, 5 MiB each and 12 MiB in all, 
   assert.equal(checkPhotos([], [file("big.png", 5 * MiB + 1)]), "size");
   assert.equal(checkPhotos([], [file("max.png", 5 * MiB)]), null);
   assert.equal(checkPhotos([{ size: 5 * MiB }, { size: 5 * MiB }], [file("c.png", 3 * MiB)]), "total");
+});
+
+test("a question window answer from the card carries the questions back, like the Paseo app does", () => {
+  const questions = [{ header: "#12", question: "Retry on failure?", options: [{ label: "No" }] }];
+  const items = [{ question: "Retry on failure?", header: "#12", options: [{ label: "No" }], multiSelect: false, allowOther: true }];
+  const response = questionResponse(items, { "Retry on failure?": ["No"] }, {}, { questions });
+  // 서버는 header 에 적힌 결정 번호로 어느 결정의 답인지 가린다. questions 가 없으면 header 를 볼 수 없다.
+  assert.deepEqual(response, { behavior: "allow", updatedInput: { questions, answers: { "Retry on failure?": "No" } } });
 });

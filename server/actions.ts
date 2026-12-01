@@ -277,26 +277,67 @@ export function askReply(exchanges: readonly Exchange[], ask: Pick<Ask, "text" |
   return reply.join("\n").trim();
 }
 
+/** 질문 창의 질문 하나와 그 답. numbers 는 그 질문이 가리킨 결정 번호(#12)다. */
+interface AnsweredQuestion {
+  line: string;
+  numbers: ReadonlySet<number>;
+}
+
+/** 글에 쓴 결정 번호(#12). #12 가 #123 에 걸리지 않도록 숫자 전체를 읽는다. */
+function decisionNumbers(texts: readonly string[]): Set<number> {
+  const numbers = new Set<number>();
+  for (const text of texts) for (const match of text.matchAll(/#(\d+)/g)) numbers.add(Number(match[1]));
+  return numbers;
+}
+
+/**
+ * 질문 창의 답을 질문마다 읽는다. answers 의 키는 질문 문장이거나 header 다(Paseo 앱은 header 로, 이 플러그인의 카드는 질문 문장으로
+ * 보낸다). 에이전트는 결정 번호를 header 에 쓰기도 하고 질문 문장에 쓰기도 해서, updatedInput.questions 가 있으면 키와 같은 질문을
+ * 찾아 그 질문의 header 와 문장에서도 번호를 읽는다.
+ */
+function answeredQuestions(updatedInput: unknown): AnsweredQuestion[] {
+  const input = (updatedInput ?? {}) as { answers?: Record<string, unknown>; questions?: unknown };
+  const asked = (Array.isArray(input.questions) ? input.questions : []) as { question?: unknown; header?: unknown }[];
+  return Object.entries(input.answers ?? {}).map(([key, answer]) => {
+    const match = asked.find((item) => item.question === key || item.header === key);
+    const texts = [key, match?.header, match?.question].filter((text): text is string => typeof text === "string");
+    return { line: `${key}: ${String(answer)}`, numbers: decisionNumbers(texts) };
+  });
+}
+
 /**
  * 질문 창에서 받은 답을 멈춘 결정에 남긴다. 에이전트는 답을 질문 창으로 이미 받았으므로 따로 보내지 않는다. 답은 질문마다
- * "질문: 답" 으로 적는다. 질문 창에 어느 결정이 들어 있는지는 알 수 없어서, 그 에이전트의 멈춘 결정 모두에 같은 답을 남긴다.
+ * "질문: 답" 으로 적는다.
+ * 질문 창에는 어느 결정을 묻는지 적는 칸이 없다. 예전에는 그 에이전트의 멈춘 결정 모두에 같은 답을 남겨서, 권한 모드만 물은 질문
+ * 창의 답이 묻지도 않은 결정(#300)에도 남았다. 그래서 에이전트에게 질문마다 결정 번호(#12)를 쓰게 하고(AGENT_INSTRUCTIONS), 답한
+ * 질문이 모두 이 에이전트의 답 대기 결정 번호를 하나 이상 가리킬 때만 좁힌다. 가리킨 결정은 그 결정을 가리킨 줄만 답으로 남기고,
+ * 어느 질문도 가리키지 않은 결정은 답 대기로 남아 카드에서 답한다(사용자 결정, 2026-12-01). 번호가 없거나 답 대기가 아닌 번호만
+ * 가리키는 질문이 하나라도 있으면 어느 결정의 답인지 알 수 없으므로 예전처럼 모든 답 대기 결정에 모든 줄을 남긴다. 번호를 쓰지 않는
+ * 에이전트나 지침이 바뀌기 전에 열린 세션에서 답이 사라지지 않게 하기 위해서다.
  */
 export async function answerFromQuestion(store: StateStore, agentId: string, updatedInput: unknown): Promise<number> {
-  const answers = (updatedInput as { answers?: Record<string, unknown> } | undefined)?.answers ?? {};
-  const text = Object.entries(answers)
-    .map(([question, answer]) => `${question}: ${String(answer)}`)
-    .join("\n");
+  const answered = answeredQuestions(updatedInput);
   const at = new Date().toISOString();
   return store.update((state) => {
     const waiting = state.decisions.filter((item) => item.agentId === agentId && item.status === "waiting");
     if (!waiting.length) return { state, result: 0 };
-    const ids = new Set(waiting.map((item) => item.id));
+    const waitingNumbers = new Set(waiting.map((item) => item.number));
+    const narrowed = answered.length > 0 && answered.every((item) => [...item.numbers].some((number) => waitingNumbers.has(number)));
+    const replies = new Map<string, string>();
+    for (const decision of waiting) {
+      const lines = answered.filter((item) => !narrowed || item.numbers.has(decision.number)).map((item) => item.line);
+      if (narrowed && !lines.length) continue;
+      replies.set(decision.id, lines.join("\n") || ANSWERED_IN_QUESTION_WINDOW);
+    }
     return {
       state: {
         ...state,
-        decisions: state.decisions.map((item) => (ids.has(item.id) ? { ...item, status: "answered" as const, reply: { text: text || ANSWERED_IN_QUESTION_WINDOW, at, imageCount: 0 } } : item)),
+        decisions: state.decisions.map((item) => {
+          const text = replies.get(item.id);
+          return text === undefined ? item : { ...item, status: "answered" as const, reply: { text, at, imageCount: 0 } };
+        }),
       },
-      result: waiting.length,
+      result: replies.size,
     };
   });
 }

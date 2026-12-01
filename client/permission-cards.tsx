@@ -247,7 +247,7 @@ export function PermissionBody({ request, agent, ctx }: { request: PermissionReq
               tone="primary"
               disabled={busy || !allAnswered}
               theme={ctx.theme}
-              onPress={() => respond.mutate(questionResponse(questions, selected, typed))}
+              onPress={() => respond.mutate(questionResponse(questions, selected, typed, request.input))}
             />
             <CtaButton
               label={ctx.t("permission.skipQuestion")}

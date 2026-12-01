@@ -536,6 +536,75 @@ test("an answer given in the agent's question window is recorded on its stopped 
   assert.equal(other!.status, "waiting");
 });
 
+test("a question window that names decision numbers answers only those; the others keep waiting", async () => {
+  const store = await tempStore();
+  const mode = await recordDecision(store, "a1", where, { ...base, kind: "api", title: "Permission mode" });
+  const paging = await recordDecision(store, "a1", where, { ...base, kind: "api", title: "Page size" });
+  const answers = { [`#${mode.number} Which permission mode?`]: "Ask every time" };
+  assert.equal(await answerFromQuestion(store, "a1", { answers }), 1);
+  const [asked, untouched] = (await store.read()).decisions;
+  assert.equal(asked!.status, "answered");
+  assert.equal(asked!.reply?.text, `#${mode.number} Which permission mode?: Ask every time`);
+  // 묻지 않은 결정은 답 대기로 남아 카드에서 답한다.
+  assert.equal(untouched!.id, paging.id);
+  assert.equal(untouched!.status, "waiting");
+  assert.equal(untouched!.reply, null);
+});
+
+test("a question window keyed by header finds the numbers in the header or the question text", async () => {
+  const store = await tempStore();
+  const mode = await recordDecision(store, "a1", where, { ...base, kind: "api" });
+  const paging = await recordDecision(store, "a1", where, { ...base, kind: "api" });
+  const other = await recordDecision(store, "a1", where, { ...base, kind: "api" });
+  // Paseo 앱은 답의 키로 header 를 쓰고 질문을 함께 돌려준다. 번호가 질문 문장에만 있어도, header 에만 있어도 읽는다.
+  const updatedInput = {
+    questions: [
+      { header: "Mode", question: `Which permission mode? (#${mode.number})` },
+      { header: `Paging #${paging.number}`, question: "How many per page?" },
+    ],
+    answers: { Mode: "Ask every time", [`Paging #${paging.number}`]: "20" },
+  };
+  assert.equal(await answerFromQuestion(store, "a1", updatedInput), 2);
+  const byId = new Map((await store.read()).decisions.map((item) => [item.id, item]));
+  assert.equal(byId.get(mode.id)!.reply?.text, "Mode: Ask every time");
+  assert.equal(byId.get(paging.id)!.reply?.text, `Paging #${paging.number}: 20`);
+  assert.equal(byId.get(other.id)!.status, "waiting");
+  // 이 플러그인의 카드는 질문 문장을 키로 쓰고, 요청의 questions 도 함께 돌려준다. header 에만 쓴 번호도 읽는다.
+  const later = await recordDecision(store, "a1", where, { ...base, kind: "api" });
+  const card = { questions: [{ header: `#${later.number}`, question: "Retry on failure?" }], answers: { "Retry on failure?": "No" } };
+  assert.equal(await answerFromQuestion(store, "a1", card), 1);
+  const after = new Map((await store.read()).decisions.map((item) => [item.id, item]));
+  assert.equal(after.get(later.id)!.reply?.text, "Retry on failure?: No");
+  assert.equal(after.get(other.id)!.status, "waiting");
+});
+
+test("a question window falls back to every waiting decision when any question names none of them", async () => {
+  // 번호가 없는 질문이 하나라도 있으면 어느 결정의 답인지 모른다. 모든 답 대기 결정에 모든 줄을 남긴다.
+  {
+    const store = await tempStore();
+    const mode = await recordDecision(store, "a1", where, { ...base, kind: "api" });
+    await recordDecision(store, "a1", where, { ...base, kind: "api" });
+    const answers = { [`#${mode.number} Which mode?`]: "Ask", "Anything else?": "No" };
+    assert.equal(await answerFromQuestion(store, "a1", { answers }), 2);
+    for (const item of (await store.read()).decisions) {
+      assert.equal(item.status, "answered");
+      assert.equal(item.reply?.text, `#${mode.number} Which mode?: Ask\nAnything else?: No`);
+    }
+  }
+  // 답 대기가 아닌 결정의 번호(이미 답한 결정, 다른 에이전트의 결정)만 가리키는 질문도 같다.
+  {
+    const store = await tempStore();
+    const elsewhere = await recordDecision(store, "a2", where, { ...base, kind: "api" });
+    await recordDecision(store, "a1", where, { ...base, kind: "api" });
+    await recordDecision(store, "a1", where, { ...base, kind: "api" });
+    const answers = { [`About #${elsewhere.number}?`]: "Yes" };
+    assert.equal(await answerFromQuestion(store, "a1", { answers }), 2);
+    const mine = (await store.read()).decisions.filter((item) => item.agentId === "a1");
+    assert.deepEqual(mine.map((item) => item.reply?.text), [`About #${elsewhere.number}?: Yes`, `About #${elsewhere.number}?: Yes`]);
+    assert.equal((await store.read()).decisions.find((item) => item.id === elsewhere.id)!.status, "waiting");
+  }
+});
+
 test("tool calls lost to a plugin restart are recorded at the end of the turn, once", async () => {
   const store = await tempStore();
   const lost = (callId: string, name: string, input: unknown) => ({
@@ -607,6 +676,16 @@ test("agent instructions name the language decisions are written in", () => {
   assert.match(agentInstructions(outputLanguage({ outputLanguage: "en" }, "ko")), /record_decision.*in English/);
   // 화면이 아직 구독하지 않아 앱 언어를 모르면 영어로 가정하지 않고 사람이 쓰는 언어를 따르게 한다.
   assert.match(agentInstructions(outputLanguage({ outputLanguage: "auto" }, null)), /in the language the user writes to you in/);
+});
+
+test("an agent asking with a question tool is told to name the stopped decision numbers in each question", async () => {
+  assert.match(agentInstructions("en"), /name in each question \(its header or its text\) the numbers of the stopped decisions it settles, such as "#12"/);
+  const store = await tempStore();
+  const [record] = decisionTools(store, { locate: async () => where });
+  const ctx = { agent: { id: "a1", workspaceId: "w1", parentAgentId: null }, paseo: {} as PaseoApi, signal: new AbortController().signal } as never;
+  const result = await record!.execute({ ...base, kind: "ux" }, ctx);
+  const number = (await store.read()).decisions[0]!.number;
+  assert.match(result.text ?? "", new RegExp(`^stop \\(#${number}\\):.*such as "#${number}"\\.$`));
 });
 
 test("the answer sent from a card reads back per decision", () => {

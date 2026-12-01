@@ -55,7 +55,7 @@ Do not record steps the request or the repository already dictates, mechanical w
 
 Give each decision a short title (one line, under 80 characters) that names the choice, such as "Persist todos in a JSON file", and put the details in decision. In evidence, mark an item "verified" only if you checked it: cite file:line, a command and its output, or a doc. Anything you believe without checking is "assumption". Set restsOnAssumption to true when the choice would change if an assumption turned out wrong.
 
-Record a decision before you ask the user about it, even when you would ask anyway; the user reviews decisions from this log. The tool answers "continue" or "stop". On "stop", do not implement that decision. Record the other decisions you need first, then ask the user about every stopped decision together, once: with your question tool if you have one (such as AskUserQuestion), otherwise in one short message at the end of your turn. Then wait.
+Record a decision before you ask the user about it, even when you would ask anyway; the user reviews decisions from this log. The tool answers "continue" or "stop". On "stop", do not implement that decision. Record the other decisions you need first, then ask the user about every stopped decision together, once: with your question tool if you have one (such as AskUserQuestion), otherwise in one short message at the end of your turn. Then wait. With a question tool, name in each question (its header or its text) the numbers of the stopped decisions it settles, such as "#12"; the answer is recorded only on the decisions it names.
 
 When you notice work outside this request that should be done later, or the user mentions something for later, call ${ADD_FOLLOWUP_TOOL} instead of doing it.
 
@@ -146,7 +146,7 @@ export function decisionTools(store: StateStore, context: DecisionContext) {
       const decision = await recordDecision(store, agent.id, where, input);
       return {
         text: decision.stop
-          ? `stop (#${decision.number}): this decision needs the user. Do not implement it. Record any other decisions you need, then ask the user once about all stopped decisions (with your question tool if you have one, otherwise in one short message at the end of your turn) and wait for the answer.`
+          ? `stop (#${decision.number}): this decision needs the user. Do not implement it. Record any other decisions you need, then ask the user once about all stopped decisions (with your question tool if you have one, otherwise in one short message at the end of your turn) and wait for the answer. With a question tool, name in each question (its header or its text) the numbers of the decisions it settles, such as "#${decision.number}".`
           : `continue (#${decision.number}): recorded for later review. Go on.`,
       };
     },

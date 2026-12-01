@@ -128,11 +128,14 @@ export function questionItems(request: PermissionRequest): QuestionItem[] {
 /**
  * 질문 답변. Paseo 0.17.4 에서 실행으로 확인한 형식이다.
  * answers 의 키는 질문 원문, 값은 고른 선택지 label 이다. 여러 개를 고르면 ", " 로 잇고, 직접 쓴 답은 끝에 붙인다.
+ * 요청의 입력(questions)도 함께 돌려준다. Paseo 앱도 { ...request.input, answers } 로 보낸다. 서버는 질문의 header 에 적힌 결정
+ * 번호(#12)로 이 답이 어느 결정의 답인지 가리는데, answers 만 보내면 header 를 볼 수 없다(answerFromQuestion).
  */
 export function questionResponse(
   items: QuestionItem[],
   selected: Record<string, string[]>,
   typed: Record<string, string>,
+  input: unknown = {},
 ): PermissionResponse {
   const answers: Record<string, string> = {};
   for (const item of items) {
@@ -141,7 +144,8 @@ export function questionResponse(
     if (other) parts.push(other);
     answers[item.question] = parts.join(", ");
   }
-  return { behavior: "allow", updatedInput: { answers } };
+  const asked = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
+  return { behavior: "allow", updatedInput: { ...asked, answers } };
 }
 
 export function isQuestionAnswered(item: QuestionItem, selected: Record<string, string[]>, typed: Record<string, string>) {
