@@ -155,6 +155,19 @@ export function sidebarCount(state: CoordinatorState | null, reactingAgentIds: r
   return inboxCount(state, reactingAgentIds, directory) + suggestionCount(state);
 }
 
+/**
+ * 진행 현황에서 결정 기록 말고도 에이전트의 열을 정하는 것. 코디네이터의 질문 판정과 막힌 보고는 인박스의 '내 결정 필요'에, 대화와 어긋난
+ * 보고는 '확인 필요'에 있다. 진행 현황이 결정 기록만 보면, 인박스에서 나를 기다리는 에이전트가 진행 현황에서는 '확인 필요'나 '대기'에
+ * 보여 두 화면이 어긋났다(2026-12-01 데모에서 push 를 묻고 멈춘 에이전트가 '확인 필요' 칸에 있었다).
+ */
+export function agentSignals(state: CoordinatorState | null): { waiting: ReadonlySet<string>; review: ReadonlySet<string> } {
+  if (!state) return { waiting: new Set(), review: new Set() };
+  return {
+    waiting: new Set([...state.judgments.filter((item) => item.kind === "question").map((item) => item.agentId), ...blockedReports(state).map((item) => item.agentId)]),
+    review: new Set(needsPersonReports(state).map((item) => item.agentId)),
+  };
+}
+
 /** 인박스에 그릴 질문 판정. 멈춘 결정·권한·에러 카드가 있는 에이전트는 그 카드로 답하므로 뺀다. */
 export function questionJudgments(state: CoordinatorState, reacting: ReadonlySet<string>): Judgment[] {
   const stopped = new Set(openDecisions(state).map((item) => item.agentId));

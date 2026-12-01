@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_STATE, type CoordinatorState, type Decision, type Report, type Todo, type WorkRequest, type WorkspaceStatus, latestReport } from "../shared/model";
 import { lastAssistantText, previewBucket } from "../client/agent-preview";
-import { answeredFacts, attentionCards, classifierFor, factsOf, forPerson, inboxCount, inboxGroups, oldestFirstBy, reactionCount, reviewCount, sameFacts, sidebarCount, suggestionCount, toDirectory, todoCount } from "../client/attention";
+import { columnFor } from "../client/agent-state";
+import { agentSignals, answeredFacts, attentionCards, classifierFor, factsOf, forPerson, inboxCount, inboxGroups, oldestFirstBy, reactionCount, reviewCount, sameFacts, sidebarCount, suggestionCount, toDirectory, todoCount } from "../client/attention";
 import { decisionBadges, reportBadges, reviewBadges } from "../client/card-badges";
 import { boardCells, indexDecisions, pullRequestState, rowColumn, signals, sortRows, unexplainedFiles } from "../client/board";
 import { asksForStopped, errorHeadline, handedOver, summaryForError, summaryForStopped } from "../client/card-summaries";
@@ -348,6 +349,13 @@ test("inbox sections: blocked reports wait on me, tasks are mine to do, and only
   // 검토하지 않은 완료 보고와 닫힌 보고는 어느 구역에도 없다.
   const shown = [...groups.blockedReports, ...groups.needsPersonReports].map((item) => item.id);
   assert.equal(shown.includes(done.id) || shown.includes(verified.id) || shown.includes(handled.id), false);
+  // 진행 현황도 같은 기준으로 열을 정한다. 질문 판정과 열린 막힌 보고는 나를 기다리고, 어긋난 보고는 확인할 것이다.
+  const marks = agentSignals(state);
+  assert.deepEqual([...marks.waiting].sort(), ["a1", "a2", "a3", "a8", "a9"]);
+  assert.deepEqual([...marks.review], ["a7"]);
+  assert.equal(columnFor("idle", { waiting: marks.waiting.has("a3"), unreviewed: false }), "react");
+  assert.equal(columnFor("idle", { waiting: false, unreviewed: marks.review.has("a7") }), "review");
+  assert.equal(columnFor("idle", { waiting: marks.waiting.has("a6"), unreviewed: marks.review.has("a6") }), "waiting");
   // a1: 결정 카드 한 장(판정은 겹쳐서 빠짐), a2: 질문 판정 한 장, a3: 에러 카드 한 장(판정은 빠짐), 막힌 보고 두 장.
   assert.equal(reactionCount(state, ["a3"], directory), 5);
   assert.equal(todoCount(state), 1);

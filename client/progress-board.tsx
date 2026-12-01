@@ -5,6 +5,7 @@ import { Text, View } from "react-native";
 import type { Decision, WorkspaceStatus } from "../shared/model";
 import { coordinatorSettings } from "../shared/settings";
 import { AgentCard } from "./agent-card";
+import { agentSignals } from "./attention";
 import { COLUMN_KEYS, type ColumnKey, columnColor, columnFor, isVisibleAgent } from "./agent-state";
 import { type DecisionIndex, type WorkspaceSignals, boardCells, indexDecisions, rowColumn, signals, sortRows } from "./board";
 import { statusOf, useCoordinatorState, useWorkspaceStatuses } from "./coordinator-state";
@@ -248,10 +249,14 @@ export function ProgressBoard({ ctx }: { ctx: ViewContext }) {
   const statuses = useWorkspaceStatuses(ctx.hostId);
   const classify = useClassifier();
   const index = useMemo(() => indexDecisions(state?.decisions ?? []), [state?.decisions]);
+  const marks = useMemo(() => agentSignals(state), [state]);
   const [refreshing, setRefreshing] = useState(false);
   const column = (agent: Parameters<typeof classify.state>[0]) => {
     const counts = index.byAgent.get(agent.id) ?? NO_COUNTS;
-    return columnFor(classify.state(agent), { waiting: counts.waiting > 0, unreviewed: counts.unreviewed > 0 });
+    return columnFor(classify.state(agent), {
+      waiting: counts.waiting > 0 || marks.waiting.has(agent.id),
+      unreviewed: counts.unreviewed > 0 || marks.review.has(agent.id),
+    });
   };
   // 에이전트마다 워크스페이스. 하위 세션의 부모가 같은 워크스페이스에 있는지 가리는 데 쓴다.
   const byWorkspace = useAgents({ hosts: [ctx.hostId], where: (a) => isVisibleAgent(a), groupBy: (a) => a.workspaceId });
