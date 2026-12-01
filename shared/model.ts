@@ -200,16 +200,65 @@ const storedJudgments = z.preprocess(
   z.array(judgmentSchema),
 );
 
-/** 코디네이터가 사람이 요청한 다이제스트 동안 에이전트의 사실 질문에 대신 답한 기록. 사람이 무엇이 오갔는지 볼 수 있게 남긴다. */
+/**
+ * 질문 찾기가 알아보고 서버가 대신 답하는 사실. 닫힌 목록이다(사용자 결정, 2026-12-01). 여기 없는 것을 묻는 질문은 모두 사람의 질문 카드가 된다.
+ * - branch: 워크스페이스의 지금 브랜치(Paseo git 정보)
+ * - pullRequest: 워크스페이스의 PR. 번호, 상태, 머지, draft, 체크와 실패한 체크 이름, 리뷰 결정(Paseo GitHub 정보)
+ * - changedFiles: 워크스페이스가 기준 브랜치에 비해 바꾼 파일(git diff)
+ * - fileChangedBy: 지켜보는 프로젝트에서 그 경로의 파일을 바꾼 워크스페이스(워크스페이스마다 git diff)
+ * 질문 찾기는 종류와 대상만 고른다. 값과 보낼 글은 서버가 읽어 정해진 틀로 쓴다(server/facts.ts). 모델이 값을 쓰지 않으므로 틀린 값이 가지 않는다.
+ */
+export const FACT_KINDS = ["branch", "pullRequest", "changedFiles", "fileChangedBy"] as const;
+export type FactKind = (typeof FACT_KINDS)[number];
+
+/**
+ * 사실을 물은 파일 경로. 모델이 에이전트의 질문에서 옮겨 적는 값이고, 맞는 파일이 없으면 대답 글에 그대로 들어간다. 그 자리에 다른 말을
+ * 끼우지 못하게 공백 없는 한 덩어리만 받는다. 워크스페이스 밖을 가리키는 절대 경로, 홈(~), '..' 도 받지 않는다. 받지 않으면 질문 카드가 된다.
+ */
+const factPath = z
+  .string()
+  .trim()
+  .min(1)
+  .max(300)
+  .refine((path) => !/\s/.test(path) && !path.startsWith("/") && !path.startsWith("~") && !path.split("/").includes(".."), "A relative path without spaces");
+
+const workspaceFact = <K extends FactKind>(kind: K) => z.object({ kind: z.literal(kind), workspaceId: z.string().min(1) });
+
+/**
+ * 사실의 종류와 대상. 질문 찾기의 출력과 상태 파일의 기록이 같은 모양을 쓴다. 질문 찾기에 주는 JSON schema 가 anyOf 로 나가도록
+ * discriminatedUnion(oneOf 로 나간다) 대신 union 으로 둔다. anyOf 를 받는 provider 가 더 많다.
+ */
+export const factTargetSchema = z.union([
+  workspaceFact("branch"),
+  workspaceFact("pullRequest"),
+  workspaceFact("changedFiles"),
+  z.object({ kind: z.literal("fileChangedBy"), path: factPath }),
+]);
+export type FactTarget = z.output<typeof factTargetSchema>;
+
+/**
+ * 에이전트의 사실 질문에 서버가 대신 답한 기록. 사람이 인박스의 '대신 답한 사실'에서 무엇이 오갔는지 본다. 사람이 할 일이 아니어서 배지와
+ * 탭 숫자에는 세지 않는다. text 는 에이전트에게 보낸 글 그대로다. workspaceId 는 물은 에이전트의 워크스페이스다.
+ */
 export const factAnswerSchema = z.object({
   id: z.string(),
   agentId: z.string(),
   workspaceId: z.string(),
-  answer: z.string(),
-  cycleId: z.string(),
+  target: factTargetSchema,
+  text: z.string(),
   at: z.string(),
 });
 export type FactAnswer = z.output<typeof factAnswerSchema>;
+
+/**
+ * 상태 파일의 사실 대답. 읽지 못하는 기록은 버린다. 2026-12-01 전에 코디네이터가 answer_fact 로 남긴 기록(answer, cycleId)에는 종류와 대상이
+ * 없다. 그대로 읽으면 state.json 전체를 읽지 못해 결정과 할 일을 모두 잃고 빈 상태로 시작한다. answer_fact 는 한 번도 쓰이지 않아 그날 상태
+ * 파일에는 그런 기록이 없었다.
+ */
+const storedFacts = z.preprocess(
+  (value) => (Array.isArray(value) ? value.filter((item) => factAnswerSchema.safeParse(item).success) : value),
+  z.array(factAnswerSchema),
+);
 
 /**
  * 에이전트가 report_work 로 남긴 작업 보고. 일을 마쳤거나 더 갈 수 없을 때 한 번 쓴다.
@@ -327,7 +376,7 @@ export const stateSchema = z.object({
   appLanguage: z.enum(["en", "ko"]).nullable().default(null),
   coordinator: coordinatorSchema.default({ workspaceId: null, agentId: null }),
   judgments: storedJudgments.default([]),
-  facts: z.array(factAnswerSchema).default([]),
+  facts: storedFacts.default([]),
   reports: z.array(reportSchema).default([]),
   todos: z.array(todoSchema).default([]),
   digest: digestSchema.nullable().default(null),

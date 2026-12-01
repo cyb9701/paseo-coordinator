@@ -37,7 +37,12 @@ const REDO_MARK = "\n\nDo it this way instead:\n";
 const REDO_TAIL = "\n\nChange your work accordingly. Record any new choice this needs with record_decision.";
 const REQUEST_HEAD = "An additional request from the user for this workspace:\n\n";
 const ASK_HEAD = "Before deciding, the user asks about your stopped decisions:\n";
-const FACT_HEAD = "A factual answer from the coordinator. It is information, not a decision or approval from the user:\n\n";
+/**
+ * 사실 대답의 머리. 값은 플러그인이 Paseo 와 git 에서 읽어 정해진 틀로 쓴 것이고 모델이 쓴 글이 아니라고 밝힌다. 사람이 보낸 것처럼
+ * 대화에 남지만 사람의 결정이나 승인이 아니라는 것도 밝힌다. 예전 머리("A factual answer from the coordinator")로 보낸 메시지는 없다
+ * (answer_fact 는 한 번도 쓰이지 않았다).
+ */
+const FACT_HEAD = "A fact the Coordinator plugin read from Paseo and git for you; no model wrote it. It is information, not a decision or approval from the user:\n\n";
 const FACT_TAIL = "\n\nUse it only as information. Anything that needs the user's decision still goes to the user.";
 const TODO_HEAD = "The user did what you asked them to do:\n";
 const TODO_NOTE = "\n\nNote from the user:\n";
@@ -60,8 +65,8 @@ export function requestMessage(text: string): string {
   return `${REQUEST_HEAD}${text}`;
 }
 
-export function factMessage(answer: string): string {
-  return `${FACT_HEAD}${answer}${FACT_TAIL}`;
+export function factMessage(body: string): string {
+  return `${FACT_HEAD}${body}${FACT_TAIL}`;
 }
 
 export function todoDoneMessage(title: string, note: string | null): string {
@@ -158,7 +163,7 @@ export function describeSentMessage(text: string): string {
       if (part.kind === "text") return part.text;
       if (part.kind === "request") return `[additional request] ${part.text}`;
       if (part.kind === "ask") return `[asked before deciding] ${part.text}`;
-      if (part.kind === "fact") return `[factual answer from the coordinator] ${part.text}`;
+      if (part.kind === "fact") return `[fact the plugin read and sent for the person] ${part.text}`;
       if (part.kind === "todoDone") return `[did what the agent asked] ${part.title}${part.note ? `. Note: ${part.note}` : ""}`;
       if (part.kind === "answer") {
         const picks = part.choices.map((item) => (item.choice ? `#${item.number} use "${item.choice}" instead of the proposal` : `#${item.number} go ahead as proposed`));
