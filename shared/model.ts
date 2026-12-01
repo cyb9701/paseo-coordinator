@@ -290,9 +290,11 @@ export const coordinatorSchema = z.object({
   agentId: z.string().nullable().default(null),
 });
 
-/** 사람이 누른 다이제스트. 사실 질문 대답은 이 주기 안에서만 받는다. 코디네이터가 스스로 에이전트에게 말을 걸지 못하게 하기 위해서다. */
-export const digestSchema = z.object({ cycleId: z.string(), at: z.string(), agentId: z.string() });
-export type Digest = z.output<typeof digestSchema>;
+/**
+ * 사람이 마지막으로 누른 다이제스트. 화면의 '마지막 다이제스트'에 쓴다. 예전에는 사실 질문 대답(answer_fact)을 이 주기 안에서만 받으려고
+ * cycleId 와 코디네이터 id 도 남겼는데, answer_fact 를 빼면서(사용자 결정, 2026-12-01) 필요 없어졌다. 예전 상태 파일의 그 칸은 스키마가 버린다.
+ */
+export const digestSchema = z.object({ at: z.string() });
 
 /**
  * requestId 가 있으면 추가 요청이다. 보내면 그 요청이 sent 가 되고, 받기 전에 취소하면 여기서 뺀다.
@@ -421,7 +423,7 @@ export const dismissRequestRpc = defineRpc({
 });
 
 /**
- * 다이제스트를 요청한다. 코디네이터가 관리 세션을 읽고 판정하고, 사실 질문에 답하고, 보고를 검토한다. 사람이 누를 때만 돈다.
+ * 다이제스트를 요청한다. 코디네이터가 관리 세션을 읽고 판정하고, 보고를 검토한다. 사람이 누를 때만 돈다.
  * 코디네이터 세션이 없으면 이때 만든다. 코디네이터가 일하는 중이면 그 턴이 끝난 뒤 받는다.
  */
 export const coordinatorDigestRpc = defineRpc({

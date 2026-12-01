@@ -776,11 +776,11 @@ async function boardSetup(agents: Parameters<typeof boardPaseo>[0]) {
   const directory = new WorkspaceDirectory();
   const values = { projectIds: ["p1"], summary: { enabled: true, model: "claude/claude-haiku-5-5", effort: null }, coordinator: { model: "claude/claude-sonnet-5-5", effort: null }, outputLanguage: "auto" as const };
   const deps = { store, outbox: new Outbox(store), directory, statuses: new WorkspaceStatusReader(directory), readSettings: async () => values };
-  const [read, judge, fact, review] = coordinatorTools(deps);
+  const [read, judge, review] = coordinatorTools(deps);
   const ctx = (agentId = "coord") => ({ agent: { id: agentId, workspaceId: "wc" }, paseo: fake.paseo, signal: new AbortController().signal }) as never;
   const call = async (tool: typeof read, input: unknown, agentId?: string) => JSON.parse((await tool!.execute(input, ctx(agentId))).text ?? "null") as unknown;
   const run = async (tool: typeof read, input: unknown, agentId?: string) => (await tool!.execute(input, ctx(agentId))).text;
-  return { store, deps, fake, read: read!, judge: judge!, fact: fact!, review: review!, call, run };
+  return { store, deps, fake, read: read!, judge: judge!, review: review!, call, run };
 }
 
 test("the coordinator lists only managed sessions and reads one with an evidence id", async () => {
@@ -815,21 +815,6 @@ test("a judgment needs fresh evidence, an idle session and the fields of its kin
   const fresh = (await call(read, { agentId: "a1" })) as { evidenceId: string };
   await recordDecision(store, "a1", where, { ...base, kind: "api" });
   await assert.rejects(run(judge, { agentId: "a1", evidenceId: fresh.evidenceId, kind: "idle" }), /already has a card/);
-});
-
-test("factual answers go out only inside a digest the person requested, once per session", async () => {
-  const { store, read, fact, call, run, fake } = await boardSetup([{ id: "a1", workspaceId: "w1" }]);
-  const { evidenceId } = (await call(read, { agentId: "a1" })) as { evidenceId: string };
-  await assert.rejects(run(fact, { cycleId: "c1", agentId: "a1", evidenceId, answer: "main" }), /No digest/);
-  await store.update((state) => ({ state: { ...state, digest: { cycleId: "c1", at: new Date().toISOString(), agentId: "coord" } }, result: undefined }));
-  await run(fact, { cycleId: "c1", agentId: "a1", evidenceId, answer: "Base it on main." });
-  assert.equal(fake.sent.length, 1);
-  assert.equal(readSentMessage(fake.sent[0]!.text)[0]!.kind, "fact");
-  assert.equal((await store.read()).facts[0]!.answer, "Base it on main.");
-  await assert.rejects(run(fact, { cycleId: "c1", agentId: "a1", evidenceId, answer: "again" }), /already answered/);
-  // 오래된 주기로는 답하지 못한다.
-  await store.update((state) => ({ state: { ...state, digest: { cycleId: "c2", at: "2020-01-01T00:00:00.000Z", agentId: "coord" } }, result: undefined }));
-  await assert.rejects(run(fact, { cycleId: "c2", agentId: "a1", evidenceId, answer: "x" }), /No digest/);
 });
 
 test("reports: the coordinator reviews only finished work, needsPerson ones go to the person, blocked ones wait for the person to close them", async () => {
@@ -914,12 +899,16 @@ test("replying to a judgment sends the person's text as is and drops the card", 
   await assert.rejects(actions.replyJudgment(fake.paseo, "a1", "again"), (error) => readError(error).code === "noJudgment");
 });
 
-test("the digest prompt and charter keep the coordinator to judging, answering facts and reviewing", () => {
-  assert.match(digestPrompt("c9"), /cycleId: c9/);
+test("the coordinator only judges and reviews: no factual answers, no messages to agents", async () => {
+  // 사실 질문 대답은 질문 찾기와 서버로 옮겼다(사용자 결정, 2026-12-01). 코디네이터는 그 도구도, 그 지시도 받지 않는다.
+  const { deps } = await boardSetup([]);
+  assert.deepEqual(coordinatorTools(deps).map((tool) => tool.name), ["read_sessions", "record_judgment", "review_reports"]);
   const charter = coordinatorCharter("ko");
   assert.match(charter, /in Korean/);
-  assert.match(charter, /Never use it to approve/);
+  assert.match(charter, /never send messages to agents/);
+  assert.doesNotMatch(charter, /answer_fact|cycleId|factual/);
   assert.doesNotMatch(charter, /assign_|create_agent/);
+  assert.doesNotMatch(digestPrompt(), /answer_fact|cycleId|factual/);
 });
 
 test("the coordinator session is created without toolPolicy, with its tools allowed for Claude", async () => {
@@ -935,7 +924,7 @@ test("the coordinator session is created without toolPolicy, with its tools allo
   assert.equal(await home.agent(paseo, values, "ko"), "coord-1");
   const config = (inputs[0] as { config: Record<string, unknown> }).config;
   assert.equal(config.toolPolicy, undefined);
-  assert.deepEqual((config.options as { allowedTools: string[] }).allowedTools, ["mcp__paseo__read_sessions", "mcp__paseo__record_judgment", "mcp__paseo__answer_fact", "mcp__paseo__review_reports"]);
+  assert.deepEqual((config.options as { allowedTools: string[] }).allowedTools, ["mcp__paseo__read_sessions", "mcp__paseo__record_judgment", "mcp__paseo__review_reports"]);
   assert.equal((await store.read()).coordinator.agentId, "coord-1");
   assert.equal(created.length, 0);
   // Claude 는 auto 로 띄운다(사용자 결정). 도구 차단은 그대로 둔다.
@@ -1153,7 +1142,7 @@ test("each digest starts a fresh coordinator session and is refused while the pr
   const idle = await run("idle");
   assert.deepEqual(idle.archived, ["old"]);
   assert.equal(idle.state.coordinator.agentId, "new1");
-  assert.equal(idle.state.digest?.agentId, "new1");
+  assert.ok(idle.state.digest?.at);
   assert.equal(idle.sent[0]!.agentId, "new1");
   // 이전 세션이 일하는 중이면 끊지도 쌓지도 않고 거절한다.
   await assert.rejects(run("running"), (error) => readError(error).code === "coordinatorBusy");

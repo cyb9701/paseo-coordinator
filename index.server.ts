@@ -100,7 +100,7 @@ export default function contribute(server: PluginServerContext) {
   });
 
   server.addHook("agent.open.before", async ({ request }, { paseo }) => {
-    // 상주 코디네이터: 판정·대답·검토 도구와 지침을 붙인다. 지침은 저장하지 않아서 고치면 다음 열기부터 적용된다.
+    // 상주 코디네이터: 판정·검토 도구와 지침을 붙인다. 지침은 저장하지 않아서 고치면 다음 열기부터 적용된다.
     if (request.purpose === "interactive" && !request.background && (await isCoordinator(request))) {
       const values = await readSettings().catch(() => null);
       return {
@@ -173,7 +173,7 @@ export default function contribute(server: PluginServerContext) {
     // 코디네이터는 자기 도구만 쓴다. 파일을 고치거나 명령을 돌리거나 다른 에이전트를 움직이는 일은 사람의 확인 없이 하지 않는다.
     if (await isCoordinator(agent)) {
       if (request.kind === "tool" && COORDINATOR_TOOL_NAMES.some((tool) => isPluginTool(request.name, tool))) await respond({ behavior: "allow" });
-      else await respond({ behavior: "deny", message: "The coordinator only uses its board tools (read_sessions, record_judgment, answer_fact, review_reports). Ask the user for anything else." });
+      else await respond({ behavior: "deny", message: `The coordinator only uses its board tools (${COORDINATOR_TOOL_NAMES.join(", ")}). Ask the user for anything else.` });
       return;
     }
     // 요약·질문 찾기 에이전트는 받은 글만 정리한다. 어떤 도구도 쓰지 않는다.

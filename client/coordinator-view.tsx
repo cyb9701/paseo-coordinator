@@ -3,7 +3,6 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
-  type FactAnswer,
   type Judgment,
   type Report,
   coordinatorDigestRpc,
@@ -39,17 +38,6 @@ export function useCardAgent(agentId: string, workspaceId: string, since: string
   };
 }
 
-/** 코디네이터가 대신 답한 사실 한 줄. 사람이 무엇이 오갔는지 확인할 수 있어야 한다. */
-function FactLine({ fact, ctx }: { fact: FactAnswer; ctx: ViewContext }) {
-  const title = useAgent(toAgentRef(ctx.hostId, fact.agentId), (a) => a.title);
-  return (
-    <View style={{ gap: SPACE.xxs }}>
-      <Muted text={`${title ?? ctx.t("common.untitledAgent")} · ${formatAgo(fact.at, ctx.now, ctx.t)}`} ctx={ctx} />
-      <Markdown source={fact.answer} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }} ctx={ctx} />
-    </View>
-  );
-}
-
 /**
  * 인박스 맨 위의 코디네이터 자리. 코디네이터는 사람이 누를 때만 일한다(다이제스트 요청, 메시지). 토큰을 쓰는 시점을 사람이 정하기 위해서다.
  * 세션은 따로 만들게 하지 않는다. 처음 다이제스트를 요청하거나 메시지를 보낼 때 서버가 워크스페이스와 세션을 만든다. 쓰지 않으면 생기지 않는다.
@@ -70,8 +58,7 @@ export function CoordinatorBar({ ctx }: { ctx: ViewContext }) {
   // 누른 직후에는 세션이 아직 만들어지는 중이라 상태가 늦게 오므로, 요청이 끝날 때까지도 막는다.
   const busy = digest.isPending || agent?.status === "running" || agent?.status === "initializing";
   const hasProjects = settings.status === "ready" && settings.values.projectIds.length > 0;
-  const cycle = state?.digest ?? null;
-  const facts = cycle ? (state?.facts ?? []).filter((item) => item.cycleId === cycle.cycleId) : [];
+  const lastDigest = state?.digest ?? null;
   const queued = digest.data?.delivery === "queued" || send.data?.delivery === "queued";
   const box = {
     gap: SPACE.lg,
@@ -90,7 +77,7 @@ export function CoordinatorBar({ ctx }: { ctx: ViewContext }) {
         {title}
         {exists && status ? <Muted text={STATE_KEYS[status] ? ctx.t(`coordinator.state.${status}`) : status} ctx={ctx} /> : null}
         <View style={{ flex: 1 }} />
-        <Muted text={cycle ? ctx.t("coordinator.lastDigest", { ago: formatAgo(cycle.at, ctx.now, ctx.t) }) : ctx.t("coordinator.noDigest")} ctx={ctx} />
+        <Muted text={lastDigest ? ctx.t("coordinator.lastDigest", { ago: formatAgo(lastDigest.at, ctx.now, ctx.t) }) : ctx.t("coordinator.noDigest")} ctx={ctx} />
       </View>
       {/* 처음 보는 사람에게만 무엇을 하는지 설명한다. 세션이 생긴 뒤에는 버튼만 남긴다. */}
       {exists ? null : (
@@ -124,9 +111,6 @@ export function CoordinatorBar({ ctx }: { ctx: ViewContext }) {
       ) : null}
       {queued ? <Muted text={ctx.t("common.queued")} ctx={ctx} /> : null}
       <ErrorLine error={digest.error ?? send.error} ctx={ctx} />
-      {facts.length ? (
-        <Fold ctx={ctx} items={[{ label: ctx.t("coordinator.facts", { count: facts.length }), content: facts.map((fact) => <FactLine key={fact.id} fact={fact} ctx={ctx} />) }]} />
-      ) : null}
     </View>
   );
 }
