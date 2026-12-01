@@ -2,9 +2,9 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EMPTY_STATE, type CoordinatorState, type Decision, type WorkRequest, type WorkspaceStatus } from "../shared/model";
+import { EMPTY_STATE, type CoordinatorState, type Decision, type Report, type Todo, type WorkRequest, type WorkspaceStatus, latestReport } from "../shared/model";
 import { lastAssistantText, previewBucket } from "../client/agent-preview";
-import { attentionCards, classifierFor, factsOf, forPerson, inboxCount, inboxGroups, oldestFirstBy, reactionCount, reviewCount, sameFacts, sidebarCount, suggestionCount, toDirectory } from "../client/attention";
+import { attentionCards, classifierFor, factsOf, forPerson, inboxCount, inboxGroups, oldestFirstBy, reactionCount, reviewCount, sameFacts, sidebarCount, suggestionCount, toDirectory, todoCount } from "../client/attention";
 import { decisionBadges, reportBadges, reviewBadges, summaryBadges } from "../client/card-badges";
 import { boardCells, indexDecisions, pullRequestState, rowColumn, signals, sortRows, unexplainedFiles } from "../client/board";
 import { asksForStopped, errorHeadline, handedOver, summaryForError, summaryForStopped } from "../client/card-summaries";
@@ -41,6 +41,16 @@ function decision(patch: Partial<Decision>): Decision {
     shownAt: null,
     ...patch,
   };
+}
+
+function report(patch: Partial<Report>): Report {
+  seq += 1;
+  return { id: `w${seq}`, agentId: "a1", workspaceId: "w1", projectId: "p1", at: "t", status: "done", title: `r${seq}`, summary: "s", evidence: [], files: [], review: null, closed: false, callId: null, ...patch };
+}
+
+function todo(patch: Partial<Todo>): Todo {
+  seq += 1;
+  return { id: `t${seq}`, agentId: "a1", workspaceId: "w1", projectId: "p1", at: "t", title: `t${seq}`, detail: "d", command: null, source: "agent", status: "open", note: null, closedAt: null, callId: null, messageKey: null, ...patch };
 }
 
 function request(patch: Partial<WorkRequest>): WorkRequest {
@@ -247,8 +257,8 @@ test("long texts break into one sentence per line", () => {
   assert.equal(breakSentences("첫 줄입니다.\n둘째 줄입니다. "), "첫 줄입니다.\n둘째 줄입니다. ");
 });
 
-test("badge and inbox: coordinator questions count once per agent, reviews and reports do not", () => {
-  const judgment = (agentId: string, kind: "question" | "review" | "idle") => ({
+test("inbox sections: blocked reports wait on me, tasks are mine to do, and only decisions and disputed reports are to review", () => {
+  const judgment = (agentId: string, kind: "question" | "idle") => ({
     agentId,
     workspaceId: "w1",
     projectId: "p1",
@@ -259,38 +269,55 @@ test("badge and inbox: coordinator questions count once per agent, reviews and r
     recommendation: kind === "question" ? "main" : null,
     reason: null,
     needsInput: null,
-    check: kind === "review" ? "Open the PR" : null,
     options: [],
   });
-  const report = { id: "w1r", agentId: "a5", workspaceId: "w1", projectId: "p1", at: "t", status: "done" as const, title: null, summary: "s", evidence: [], files: [], review: null, closed: false, callId: null };
+  const disputed = { verdict: "needsPerson" as const, note: "No test run in the conversation", at: "t" };
+  const done = report({ agentId: "a5", status: "done" });
+  const verified = report({ agentId: "a5", status: "done", review: { verdict: "verified", note: null, at: "t" }, closed: true });
+  const wrongPath = report({ agentId: "a7", status: "done", review: disputed });
+  const blocked = report({ agentId: "a8", status: "blocked" });
+  // 예전에 코디네이터가 needsPerson 으로 검토한 막힌 보고. 막힌 보고라 내 결정 필요에만 있다.
+  const oldBlocked = report({ agentId: "a9", status: "blocked", review: disputed });
+  const handled = report({ agentId: "a8", status: "blocked", closed: true });
+  const task = todo({ agentId: "a5" });
   const state = stateWith({
-    decisions: [decision({ agentId: "a1", status: "waiting" })],
-    judgments: [judgment("a1", "question"), judgment("a2", "question"), judgment("a3", "question"), judgment("a4", "review"), judgment("a6", "idle")],
-    reports: [report, { ...report, id: "w2r", closed: true }],
+    decisions: [decision({ agentId: "a1", status: "waiting" }), decision({ agentId: "a2", workspaceId: "w2", status: "unreviewed" })],
+    judgments: [judgment("a1", "question"), judgment("a2", "question"), judgment("a3", "question"), judgment("a6", "idle")],
+    reports: [done, verified, wrongPath, blocked, oldBlocked, handled],
+    todos: [task, todo({ status: "done" })],
   });
   const directory = directoryOf({ a3: { lastError: "boom" } });
-  // a1: 결정 카드 한 장(판정은 겹쳐서 빠짐), a2: 질문 판정 한 장, a3: 에러 카드 한 장(판정은 빠짐).
-  assert.equal(reactionCount(state, ["a3"], directory), 3);
   const groups = inboxGroups(state);
-  assert.deepEqual(groups.checks.map((item) => item.agentId), ["a4"]);
-  assert.deepEqual(groups.reports.map((item) => item.id), ["w1r"]);
+  assert.deepEqual(groups.blockedReports.map((item) => item.id), [blocked.id, oldBlocked.id]);
+  assert.deepEqual(groups.todos.map((item) => item.id), [task.id]);
+  assert.deepEqual(groups.review.map(([workspaceId]) => workspaceId), ["w2"]);
+  assert.deepEqual(groups.needsPersonReports.map((item) => item.id), [wrongPath.id]);
+  // 검토하지 않은 완료 보고와 닫힌 보고는 어느 구역에도 없다.
+  const shown = [...groups.blockedReports, ...groups.needsPersonReports].map((item) => item.id);
+  assert.equal(shown.includes(done.id) || shown.includes(verified.id) || shown.includes(handled.id), false);
+  // a1: 결정 카드 한 장(판정은 겹쳐서 빠짐), a2: 질문 판정 한 장, a3: 에러 카드 한 장(판정은 빠짐), 막힌 보고 두 장.
+  assert.equal(reactionCount(state, ["a3"], directory), 5);
+  assert.equal(todoCount(state), 1);
+  assert.equal(reviewCount(state), 2);
+  // 진행 현황의 에이전트 카드는 그 에이전트의 마지막 보고를 보인다. 닫혔어도 보인다.
+  assert.equal(latestReport(state, "a5")?.id, verified.id);
+  assert.equal(latestReport(state, "a1"), null);
 });
 
 test("sub-agent decisions, judgments, reports and tasks stay out of the inbox and the badge", () => {
   const sub = decision({ agentId: "sub", status: "waiting" });
   const own = decision({ agentId: "parent", status: "waiting" });
-  const report = { id: "r1", agentId: "sub", workspaceId: "w1", projectId: "p1", at: "t", status: "done" as const, title: null, summary: "s", evidence: [], files: [], review: null, closed: false, callId: null };
-  const state = stateWith({ decisions: [sub, own], reports: [report] });
+  const state = stateWith({ decisions: [sub, own], reports: [report({ agentId: "sub", status: "blocked" })] });
   const shown = forPerson(state, new Set(["sub"]));
   assert.deepEqual(inboxGroups(shown).stopped.map(([agentId]) => agentId), ["parent"]);
-  assert.equal(inboxGroups(shown).reports.length, 0);
+  assert.equal(inboxGroups(shown).blockedReports.length, 0);
   assert.equal(reactionCount(shown, [], directoryOf({})), 1);
-  // 사람이 할 일도 하위 에이전트 것은 올리지 않는다. 부모 것은 확인 필요에 오르고, 내 결정 필요에는 세지 않는다.
-  const todo = (id: string, agentId: string, status: "open" | "done") => ({
-    id, agentId, workspaceId: "w1", projectId: "p1", at: "t", title: id, detail: "d", command: null, source: "agent" as const, status, note: null, closedAt: null, callId: null, messageKey: null,
-  });
-  const withTodos = forPerson(stateWith({ todos: [todo("t1", "sub", "open"), todo("t2", "parent", "open"), todo("t3", "parent", "done")] }), new Set(["sub"]));
-  assert.deepEqual(inboxGroups(withTodos).todos.map((item) => item.id), ["t2"]);
+  // 사람이 할 일도 하위 에이전트 것은 올리지 않는다. 부모 것은 내가 할 일에 오르고, 내 결정 필요에는 세지 않는다.
+  const t1 = todo({ agentId: "sub" });
+  const t2 = todo({ agentId: "parent" });
+  const withTodos = forPerson(stateWith({ todos: [t1, t2, todo({ agentId: "parent", status: "done" })] }), new Set(["sub"]));
+  assert.deepEqual(inboxGroups(withTodos).todos.map((item) => item.id), [t2.id]);
+  assert.equal(todoCount(withTodos), 1);
   assert.equal(reactionCount(withTodos, [], directoryOf({})), 0);
   // 하위 에이전트가 없으면 상태를 그대로 쓴다.
   assert.equal(forPerson(state, new Set()), state);
@@ -364,20 +391,26 @@ test("risk badges: assumption, hard or impossible to undo, summary cautions, blo
   assert.deepEqual(reportBadges({ ...report, status: "blocked", review: { verdict: "needsPerson", note: null, at: "now" } }).map((item) => item.key), ["blocked", "unverified"]);
 });
 
-test("counts: the inbox tab adds what to review to what waits on me, and the sidebar adds the agents' suggestions too", () => {
-  const todo = { id: "t1", agentId: "a1", workspaceId: "w1", projectId: "p1", at: "t", title: "secret 등록", detail: "d", command: null, source: "agent" as const, status: "open" as const, note: null, closedAt: null, callId: null, messageKey: null };
+test("counts: the inbox tab adds my decisions, my tasks and what to review, and the sidebar adds the agents' suggestions too", () => {
   const state = stateWith({
-    // 내 결정 필요: 멈춘 결정 한 장. 확인 필요: 한 워크스페이스의 기록하고 진행한 결정 두 개와 사람이 할 일 하나.
+    // 내 결정 필요: 멈춘 결정 한 장과 막힌 보고 한 장. 내가 할 일: 열린 할 일 하나. 확인 필요: 한 워크스페이스의 기록하고 진행한 결정 두 개와
+    // 대화와 어긋난 보고 하나. 검토하지 않은 완료 보고는 세지 않는다.
     decisions: [decision({ agentId: "a1", status: "waiting" }), decision({ agentId: "a2", status: "unreviewed" }), decision({ agentId: "a2", status: "unreviewed" })],
-    todos: [todo, { ...todo, id: "t2", status: "done" as const }],
+    reports: [
+      report({ agentId: "a4", status: "blocked" }),
+      report({ agentId: "a5", status: "done" }),
+      report({ agentId: "a6", status: "done", review: { verdict: "needsPerson", note: null, at: "t" } }),
+    ],
+    todos: [todo({ title: "secret 등록" }), todo({ status: "done" })],
     requests: [request({ workspaceId: "w1", status: "suggested" }), request({ workspaceId: "w1", status: "queued" }), request({ workspaceId: "w2", status: "suggested" })],
   });
-  // 권한 요청으로 멈춘 에이전트 한 명.
+  // 에러로 멈춘 에이전트 한 명.
   const directory = directoryOf({ a3: { lastError: "boom" } });
-  assert.equal(reactionCount(state, ["a3"], directory), 2);
+  assert.equal(reactionCount(state, ["a3"], directory), 3);
+  assert.equal(todoCount(state), 1);
   assert.equal(reviewCount(state), 3);
-  assert.equal(inboxCount(state, ["a3"], directory), 5);
+  assert.equal(inboxCount(state, ["a3"], directory), 7);
   assert.equal(suggestionCount(state), 2);
-  assert.equal(sidebarCount(state, ["a3"], directory), 7);
+  assert.equal(sidebarCount(state, ["a3"], directory), 9);
   assert.equal(sidebarCount(null, [], directoryOf({})), 0);
 });

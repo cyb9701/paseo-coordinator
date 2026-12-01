@@ -82,7 +82,7 @@ const LONG_WAIT_MS = 30 * 60_000;
 
 export interface CardTopProps {
   kind: CardKind;
-  /** 카드에서 가장 먼저 읽을 것: 정할 것, 질문, 허용할 명령, 확인할 결과. */
+  /** 카드에서 가장 먼저 읽을 것: 정할 것, 질문, 허용할 명령, 할 일, 보고 제목. */
   title: string;
   workspaceId: string;
   hostId?: string;

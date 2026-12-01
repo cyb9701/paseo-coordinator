@@ -1,5 +1,5 @@
 import type { PluginAgentSnapshot } from "@getpaseo/plugin";
-import { type CoordinatorState, type Decision, type Judgment, type Report, type Todo, openDecisions, openReports, openTodos, unreviewedDecisions, visibleJudgments } from "../shared/model";
+import { type CoordinatorState, type Decision, type Judgment, type Report, type Todo, blockedReports, needsPersonReports, openDecisions, openTodos, unreviewedDecisions } from "../shared/model";
 import { type AgentStateKey, agentState, isVisibleAgent, needsPerson } from "./agent-state";
 import type { PermissionRequest } from "./permissions";
 
@@ -105,8 +105,8 @@ export function attentionCards(directory: PendingDirectory, agentId: string, fol
  * '내 결정 필요'의 카드 수(인박스 머리). 멈춘 결정은 에이전트마다 한 장, 권한 요청은 요청마다 한 장,
  * 에러는 에이전트마다 한 장이다. 멈춘 결정이 있는 에이전트의 질문 창은 그 결정 카드 안에 들어가므로 따로 세지 않는다.
  * 코디네이터가 '사람이 답할 일'로 판정한 세션도 한 장이다. 그 에이전트는 사람의 답을 기다리며 쉬고 있다. 다른 카드가 이미 있는 에이전트는
- * 판정하지 않지만, 판정 뒤에 생긴 카드와 겹치면 한 번만 센다.
- * 확인 필요는 reviewCount 가 따로 센다. 인박스 탭과 사이드바는 둘을 합친다(inboxCount, sidebarCount).
+ * 판정하지 않지만, 판정 뒤에 생긴 카드와 겹치면 한 번만 센다. 막힌 보고는 보고마다 한 장이다. 에이전트가 사람 없이 더 갈 수 없다.
+ * 내가 할 일은 todoCount, 확인 필요는 reviewCount 가 따로 센다. 인박스 탭과 사이드바는 셋을 합친다(inboxCount, sidebarCount).
  */
 export function reactionCount(state: CoordinatorState | null, reactingAgentIds: readonly string[], directory: PendingDirectory): number {
   const stopped = new Set(state ? openDecisions(state).map((item) => item.agentId) : []);
@@ -118,25 +118,31 @@ export function reactionCount(state: CoordinatorState | null, reactingAgentIds: 
     else if (!hidden) count += 1;
   }
   const reacting = new Set(reactingAgentIds);
-  if (state) count += questionJudgments(state, reacting).length;
+  if (state) count += questionJudgments(state, reacting).length + blockedReports(state).length;
   return count;
 }
 
-/**
- * '확인 필요'의 수(인박스 머리). 기록하고 진행한 결정은 결정마다(카드 안에서 결정마다 맞음·되돌리기를 누른다), 확인할 결과·보고·사람이
- * 할 일은 한 건마다 센다.
- */
-export function reviewCount(state: CoordinatorState | null): number {
-  const { review, checks, reports, todos } = inboxGroups(state);
-  return review.reduce((total, [, items]) => total + items.length, 0) + checks.length + reports.length + todos.length;
+/** '내가 할 일'의 수(인박스 머리). 에이전트가 사람에게 맡기고 기다리지 않고 진행한 일, 한 건마다. */
+export function todoCount(state: CoordinatorState | null): number {
+  return state ? openTodos(state).length : 0;
 }
 
 /**
- * 인박스 탭의 숫자. 내 결정 필요와 확인 필요를 합친다. 확인 필요를 빼면 탭에 숫자가 없는데 인박스 안에 볼 것이 쌓여 있어, 탭만 보고는
- * 들어가 볼 일이 있는지 알 수 없었다(사용자 결정, 2026-11-30).
+ * '확인 필요'의 수(인박스 머리). 에이전트가 기록하고 진행한 결정은 결정마다(카드 안에서 결정마다 맞음·되돌리기를 누른다),
+ * 코디네이터가 대화와 어긋난다고 본 보고는 한 건마다 센다.
+ */
+export function reviewCount(state: CoordinatorState | null): number {
+  const { review, needsPersonReports: reports } = inboxGroups(state);
+  return review.reduce((total, [, items]) => total + items.length, 0) + reports.length;
+}
+
+/**
+ * 인박스 탭의 숫자. 내 결정 필요, 내가 할 일, 확인 필요를 합친다. 확인 필요를 빼면 탭에 숫자가 없는데 인박스 안에 볼 것이 쌓여 있어, 탭만
+ * 보고는 들어가 볼 일이 있는지 알 수 없었다(사용자 결정, 2026-11-30). 2026-12-01 에 확인 필요에서 사람이 할 일을 '내가 할 일'로 떼고
+ * 완료 보고를 빼면서(사용자 결정) 셋을 더한다.
  */
 export function inboxCount(state: CoordinatorState | null, reactingAgentIds: readonly string[], directory: PendingDirectory): number {
-  return reactionCount(state, reactingAgentIds, directory) + reviewCount(state);
+  return reactionCount(state, reactingAgentIds, directory) + todoCount(state) + reviewCount(state);
 }
 
 /** 추가 요청 탭의 숫자. 사람이 볼 것(에이전트의 제안)만 센다. 대기 중인 요청은 에이전트가 쉬면 알아서 나간다. */
@@ -152,7 +158,7 @@ export function sidebarCount(state: CoordinatorState | null, reactingAgentIds: r
 /** 인박스에 그릴 질문 판정. 멈춘 결정·권한·에러 카드가 있는 에이전트는 그 카드로 답하므로 뺀다. */
 export function questionJudgments(state: CoordinatorState, reacting: ReadonlySet<string>): Judgment[] {
   const stopped = new Set(openDecisions(state).map((item) => item.agentId));
-  return visibleJudgments(state, "question").filter((item) => !stopped.has(item.agentId) && !reacting.has(item.agentId));
+  return state.judgments.filter((item) => item.kind === "question" && !stopped.has(item.agentId) && !reacting.has(item.agentId));
 }
 
 function groupBy<T>(items: readonly T[], key: (item: T) => string): [string, T[]][] {
@@ -164,18 +170,30 @@ function groupBy<T>(items: readonly T[], key: (item: T) => string): [string, T[]
 const oldestFirst = (a: [string, readonly { at: string }[]], b: [string, readonly { at: string }[]]) => a[1][0]!.at.localeCompare(b[1][0]!.at);
 
 /**
- * 인박스의 두 묶음. 멈춘 결정은 에이전트마다 카드 한 장(답이 한 메시지로 가기 때문), 확인할 결정은 워크스페이스마다 한 장이다.
- * 사람이 할 일은 한 건에 한 장이다. 에이전트는 멈추지 않았으므로 확인 필요에 둔다.
+ * 인박스의 세 구역에 들어갈 상태 기록(권한 요청·에러는 Paseo 상태라 여기 없다).
+ * - 내 결정 필요: 멈춘 결정(에이전트마다 카드 한 장, 답이 한 메시지로 가기 때문), 막힌 보고(한 건에 한 장).
+ * - 내가 할 일: 에이전트가 사람에게 맡긴 일(한 건에 한 장). 에이전트는 기다리지 않고 진행한다.
+ * - 확인 필요: 에이전트가 스스로 정하고 진행한 결정(워크스페이스마다 한 장), 코디네이터가 대화와 어긋난다고 본 완료 보고.
+ * '확인 필요'는 사람이 되돌리거나 방향을 바꿀 수 있는 것만 둔다(사용자 결정, 2026-12-01). 할 일과 모든 보고가 섞여 있을 때는
+ * 보고 76건이 닫을 때까지 쌓여 정작 확인할 결정이 묻혔다. 검토하지 않은 완료 보고는 카드가 아니다.
  * 오래 기다린 것이 위로 온다.
  */
 export function inboxGroups(state: CoordinatorState | null) {
-  if (!state) return { stopped: [] as [string, Decision[]][], review: [] as [string, Decision[]][], checks: [] as Judgment[], reports: [] as Report[], todos: [] as Todo[] };
+  if (!state) {
+    return {
+      stopped: [] as [string, Decision[]][],
+      blockedReports: [] as Report[],
+      todos: [] as Todo[],
+      review: [] as [string, Decision[]][],
+      needsPersonReports: [] as Report[],
+    };
+  }
   return {
     stopped: groupBy(openDecisions(state), (item) => item.agentId).sort(oldestFirst),
-    review: groupBy(unreviewedDecisions(state), (item) => item.workspaceId).sort(oldestFirst),
-    checks: visibleJudgments(state, "review"),
-    reports: openReports(state),
+    blockedReports: blockedReports(state),
     todos: openTodos(state),
+    review: groupBy(unreviewedDecisions(state), (item) => item.workspaceId).sort(oldestFirst),
+    needsPersonReports: needsPersonReports(state),
   };
 }
 

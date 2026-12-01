@@ -3,7 +3,7 @@
 import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type CoordinatorState, EMPTY_STATE, stateSchema } from "../shared/model";
+import { type CoordinatorState, EMPTY_STATE, isBlockedReport, isNeedsPersonReport, stateSchema } from "../shared/model";
 
 /** 끝난 결정과 요약은 화면에서 지난 기록으로만 보인다. 파일이 끝없이 커지지 않게 오래된 것부터 버린다. */
 const MAX_DECISIONS = 600;
@@ -27,7 +27,7 @@ export function dataDirectory(): string {
 
 type Listener = (state: CoordinatorState) => void;
 
-/** 오래된 것부터 버리되, 사람을 기다리는 것(멈춘 결정, 확인하지 않은 결정, 열린 후속 작업, 하지 않은 사람이 할 일)은 남긴다. */
+/** 오래된 것부터 버리되, 사람을 기다리는 것(멈춘 결정, 확인하지 않은 결정, 열린 후속 작업, 카드인 보고, 하지 않은 사람이 할 일)은 남긴다. */
 function trim(state: CoordinatorState): CoordinatorState {
   const keep = <T,>(items: T[], max: number, pinned: (item: T) => boolean) => {
     if (items.length <= max) return items;
@@ -50,7 +50,9 @@ function trim(state: CoordinatorState): CoordinatorState {
     asks: keep(state.asks, MAX_ASKS, (item) => !item.answer),
     questionWindows: keep(state.questionWindows, MAX_QUESTION_WINDOWS, (item) => item.outcome === null),
     facts: keep(state.facts, MAX_FACTS, () => false),
-    reports: keep(state.reports, MAX_REPORTS, (item) => !item.closed),
+    // 카드인 보고(막힘, 코디네이터가 needsPerson 으로 본 것)만 남긴다. 검토하지 않은 완료 보고는 카드가 아니고 사람이 닫을 수도 없어서,
+    // 남겨 두면 다이제스트를 누르지 않는 동안 끝없이 쌓인다(사용자 결정, 2026-12-01).
+    reports: keep(state.reports, MAX_REPORTS, (item) => isBlockedReport(item) || isNeedsPersonReport(item)),
     judgments: keep(state.judgments, MAX_JUDGMENTS, (item) => item.kind !== "idle"),
     todos: keep(state.todos, MAX_TODOS, (item) => item.status === "open"),
   };
