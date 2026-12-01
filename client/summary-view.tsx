@@ -33,7 +33,7 @@ export function SourceTag({ label, tone = "muted", ctx }: { label: string; tone?
 }
 
 /** 태그 하나와 글 한 줄. 배경과 '놓치면 안 되는 것'이 같은 모양을 쓴다. 태그를 줄 앞에 세워 글이 여러 줄로 넘어가도 태그 아래로 흐르지 않게 한다. */
-export function TaggedLine({ tag, children, ctx }: { tag: ReactNode; children: ReactNode; ctx: ViewContext }) {
+export function TaggedLine({ tag, children }: { tag: ReactNode; children: ReactNode }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE.md }}>
       {tag}
@@ -106,7 +106,7 @@ export function BackgroundBlock({ summary, agentId, ctx }: { summary: Summary | 
       {/* 2026-12-01 전의 요약에는 출처가 붙은 줄이 없어 비어 있다. 다시 요약하면 새 모양으로 채운다. */}
       {lines.length ? (
         lines.map((line, index) => (
-          <TaggedLine key={index} tag={<SourceTag label={sourceLabel(line, ctx)} tone={line.source === "unknown" ? "warning" : "muted"} ctx={ctx} />} ctx={ctx}>
+          <TaggedLine key={index} tag={<SourceTag label={sourceLabel(line, ctx)} tone={line.source === "unknown" ? "warning" : "muted"} ctx={ctx} />}>
             <Markdown source={line.text} style={body} ctx={ctx} />
           </TaggedLine>
         ))

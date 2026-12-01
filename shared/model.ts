@@ -159,7 +159,6 @@ export const summaryResultSchema = z.object({
   /** 지금 사람이 정하거나 확인할 것. 카드 제목으로 쓰는 한 문장. */
   ask: z.string(),
 });
-export type SummaryResult = z.output<typeof summaryResultSchema>;
 
 export const summarySchema = z.object({
   id: z.string(),
@@ -371,7 +370,6 @@ export const digestSchema = z.object({
   at: z.string(),
   progress: z.object({ done: z.number().int().nonnegative(), total: z.number().int().positive() }).nullable().default(null),
 });
-export type Digest = z.output<typeof digestSchema>;
 
 /**
  * requestId 가 있으면 추가 요청이다. 보내면 그 요청이 sent 가 되고, 받기 전에 취소하면 여기서 뺀다.
@@ -694,15 +692,15 @@ export function blockedReports(state: CoordinatorState): Report[] {
   return state.reports.filter(isBlockedReport);
 }
 
-/**
- * 코디네이터가 대화와 맞지 않는다고 본 완료 보고. '확인 필요'의 카드다. 검토하지 않은 완료 보고는 카드가 아니다.
- * 막힌 보고는 needsPerson 이어도 '내 결정 필요'에 이미 있으므로 뺀다(예전에는 코디네이터가 막힌 보고도 검토했다).
- */
 /** 코디네이터가 아직 검토하지 않은 열린 완료 보고. 막힌 보고는 이미 사람을 기다리므로 검토하지 않는다(사용자 결정, 2026-12-01). */
 export function awaitsReview(report: Report): boolean {
   return !report.closed && report.status === "done" && !report.review;
 }
 
+/**
+ * 코디네이터가 대화와 맞지 않는다고 본 완료 보고. '확인 필요'의 카드다. 검토하지 않은 완료 보고는 카드가 아니다.
+ * 막힌 보고는 needsPerson 이어도 '내 결정 필요'에 이미 있으므로 뺀다(예전에는 코디네이터가 막힌 보고도 검토했다).
+ */
 export function isNeedsPersonReport(report: Report): boolean {
   return !report.closed && report.status === "done" && report.review?.verdict === "needsPerson";
 }

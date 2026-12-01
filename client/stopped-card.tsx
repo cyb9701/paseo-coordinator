@@ -62,7 +62,7 @@ function Proposal({ decision, choice, onChoose, ctx }: { decision: Decision; cho
 function OverlapMiss({ item, body, ctx }: { item: Extract<MustNotMiss, { kind: "overlap" }>; body: TextStyle; ctx: ViewContext }) {
   const name = useWorkspace(toWorkspaceRef(ctx.hostId, item.workspaceId), (w) => w.title ?? w.name);
   return (
-    <TaggedLine tag={<SourceTag label={item.decisions.map((number) => `#${number}`).join(" ")} tone="warning" ctx={ctx} />} ctx={ctx}>
+    <TaggedLine tag={<SourceTag label={item.decisions.map((number) => `#${number}`).join(" ")} tone="warning" ctx={ctx} />}>
       <Text selectable style={body}>
         {ctx.t("stopped.miss.overlap", { workspace: name ?? item.workspaceId, files: item.files.join(", ") })}
       </Text>
@@ -83,13 +83,13 @@ function MustNotMissBlock({ items, ctx }: { items: readonly MustNotMiss[]; ctx: 
         switch (item.kind) {
           case "assumption":
             return (
-              <TaggedLine key={index} tag={<SourceTag label={`#${item.decision}`} tone="warning" ctx={ctx} />} ctx={ctx}>
+              <TaggedLine key={index} tag={<SourceTag label={`#${item.decision}`} tone="warning" ctx={ctx} />}>
                 <Markdown source={item.text} lead={`${ctx.t("stopped.miss.assumption")} `} sentences={false} style={body} ctx={ctx} />
               </TaggedLine>
             );
           case "undo":
             return (
-              <TaggedLine key={index} tag={<SourceTag label={`#${item.decision}`} tone="danger" ctx={ctx} />} ctx={ctx}>
+              <TaggedLine key={index} tag={<SourceTag label={`#${item.decision}`} tone="danger" ctx={ctx} />}>
                 <Text selectable style={body}>
                   {ctx.t(`stopped.miss.${item.reversible}`, { title: item.title })}
                 </Text>
@@ -99,7 +99,7 @@ function MustNotMissBlock({ items, ctx }: { items: readonly MustNotMiss[]; ctx: 
             return <OverlapMiss key={index} item={item} body={body} ctx={ctx} />;
           case "failingChecks":
             return (
-              <TaggedLine key={index} tag={<SourceTag label={item.pullRequest ? `PR #${item.pullRequest}` : "PR"} tone="danger" ctx={ctx} />} ctx={ctx}>
+              <TaggedLine key={index} tag={<SourceTag label={item.pullRequest ? `PR #${item.pullRequest}` : "PR"} tone="danger" ctx={ctx} />}>
                 <Text selectable style={body}>
                   {item.names.length ? ctx.t("stopped.miss.checks", { names: item.names.join(", ") }) : ctx.t("stopped.miss.checksUnnamed")}
                 </Text>

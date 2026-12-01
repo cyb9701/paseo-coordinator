@@ -6,7 +6,7 @@ export const OUTPUT_LANGUAGES = ["auto", "en", "ko"] as const;
 /** 요약은 받은 글을 정리만 해서 작은 모델로 충분하다. 사람이 정할 일이 생길 때만 돈다. */
 export const DEFAULT_SUMMARY_MODEL = "claude/claude-haiku-5-5";
 
-/** 코디네이터는 대화를 읽고 판정과 추천 답장을 쓴다. 사람이 누를 때만 일한다. */
+/** 코디네이터는 턴이 끝날 때마다 대화를 읽고 판정·할 일·보고 검토와 추천 답장을 쓴다. 대화 세션도 이 모델을 쓴다. */
 export const DEFAULT_COORDINATOR_MODEL = "claude/claude-sonnet-5-5";
 
 export const settingsSchema = z.object({
@@ -24,8 +24,8 @@ export const settingsSchema = z.object({
     })
     .default({ enabled: true, model: DEFAULT_SUMMARY_MODEL, effort: null }),
   /**
-   * 상주 코디네이터 세션의 모델. 대화를 읽고 사람 차례를 판정하고 추천 답장을 쓰므로 요약보다 큰 모델을 기본으로 둔다.
-   * 바꿔도 이미 만든 세션은 그대로다. 새로 만들 때 쓴다.
+   * 턴마다 도는 일회용 코디네이터와 코디네이터 대화 세션의 모델. 대화를 읽고 사람 차례를 판정하고 추천 답장을 쓰므로 요약보다 큰 모델을
+   * 기본으로 둔다. 일회용 실행은 다음 실행부터 바뀐 모델을 쓰고, 이미 만든 대화 세션은 그대로다.
    */
   coordinator: z
     .object({
