@@ -281,4 +281,4 @@ Return JSON with:
   - "decision": a recorded decision, waiting or earlier; put its number in decision.
   - "conversation": the agent's messages or errors.
   - "unknown": something the person needs to know that the material does not say; write that it is unknown instead of guessing.
-  Set decision to null unless the source is "decision". Do not write what happens after each option, and do not list assumptions, work that is hard to undo, files changed in other workspaces or failing checks: the card shows those from the records.`;
+  Set decision to null unless the source is "decision". The card shows the source as a tag before the line, so do not begin the line with it (no "Request:", "Conversation:" or "#12:"). Do not write what happens after each option, and do not list assumptions, work that is hard to undo, files changed in other workspaces or failing checks: the card shows those from the records.`;
