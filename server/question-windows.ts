@@ -25,7 +25,7 @@ export async function rememberQuestionWindow(store: StateStore, agentId: string,
 
 /**
  * 질문 창이 닫히면 결과를 남긴다. 답(answers)의 키는 질문 문장이나 header 이고 값은 고른 답이다(Paseo 앱과 이 플러그인의 카드가
- * 같은 모양으로 보낸다). 거절은 함께 보낸 글을 남긴다. 코디네이터의 '먼저 묻기'도 질문 창을 그 질문으로 거절한다(actions.ask).
+ * 같은 모양으로 보낸다). 거절은 함께 보낸 글을 남긴다. 코디네이터의 '질문하기'도 질문 창을 그 질문으로 거절한다(actions.ask).
  * 남겨 둔 적 없는 요청(플러그인이 꺼져 있던 동안 뜬 질문 창)은 무엇을 물었는지 모르므로 남기지 않는다.
  */
 export async function resolveQuestionWindow(

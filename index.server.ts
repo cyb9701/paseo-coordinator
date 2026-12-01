@@ -39,7 +39,7 @@ import { WorkspaceDirectory, workspaceDirectoryPath } from "./server/workspaces"
 /** hook 이 유실돼도 쌓인 메시지가 나가도록 도는 간격. */
 const PERIODIC_MS = 60_000;
 
-/** 먼저 묻기의 답을 고를 대화. 물음이 닿은 줄을 찾아야 해서, 그 뒤로 도구 호출이 많아도 물음이 남도록 넉넉히 읽는다. */
+/** 질문하기의 답을 고를 대화. 물음이 닿은 줄을 찾아야 해서, 그 뒤로 도구 호출이 많아도 물음이 남도록 넉넉히 읽는다. */
 async function askExchanges(paseo: PaseoApi, agentId: string, windows: readonly QuestionWindow[]): Promise<Exchange[]> {
   return recentExchanges(paseo, agentId, 200, windows).catch(() => []);
 }
@@ -148,7 +148,7 @@ export default function contribute(server: PluginServerContext) {
     // 질문 창을 남겨 두면 닫힐 때 답을 대화에 끼울 수 있다. 플러그인이 띄운 일회용 에이전트는 사람에게 묻지 않으므로 뺀다.
     if (request.kind === "question" && !agent.background) await rememberQuestionWindow(store, agent.id, request).catch(logFailure("remember question window"));
     if (request.kind === "question") {
-      // 먼저 묻기로 물은 것이 있으면, 물음이 닿은 뒤 이 질문 창을 띄우기 전까지 쓴 말이 그 답이다. 말 없이 곧바로 띄웠으면 이 질문
+      // 질문하기로 물은 것이 있으면, 물음이 닿은 뒤 이 질문 창을 띄우기 전까지 쓴 말이 그 답이다. 말 없이 곧바로 띄웠으면 이 질문
       // 창의 질문이 답이다. 이 hook 은 host 의 모든 에이전트의 질문 창에 돌므로, 물은 것이 없으면 대화를 읽지 않는다.
       if (await hasOpenAsk(agent.id)) {
         await actions

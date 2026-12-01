@@ -37,7 +37,9 @@ export const COORDINATOR_TOOL_NAMES = [READ_SESSIONS_TOOL, RECORD_JUDGMENT_TOOL,
  * 코디네이터는 판정·대답·검토만 한다. 코드를 바꾸거나 명령을 돌리거나 에이전트를 띄우면 사람이 확인할 판단이 한 겹 더 생긴다.
  * Claude 에서는 도구를 빼고, 그래도 오는 권한 요청은 index.server.ts 의 권한 hook 이 거절한다.
  */
-const COORDINATOR_BLOCKED_TOOLS = ["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Agent", "Task", "TodoWrite"];
+/** provider 마다 코디네이터를 먼저 띄울 권한 모드. 앞에서부터 그 provider 가 가진 첫 모드를 쓴다. */
+const COORDINATOR_MODES: Readonly<Record<string, readonly string[]>> = { claude: ["auto"], codex: ["auto-review"] };
+const COORDINATOR_BLOCKED_TOOLS =["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Agent", "Task", "TodoWrite"];
 
 /** 코디네이터 세션인지. 만들 때 라벨과 metadata 에 표시한다. 권한·턴 hook 이 받는 에이전트에는 라벨이 없어서 metadata 로도 본다. */
 export function isCoordinatorAgent(source: { labels?: Readonly<Record<string, string>>; metadata?: Readonly<Record<string, unknown>> }): boolean {
@@ -166,9 +168,12 @@ export class CoordinatorHome {
     const workspaceId = await this.workspace(paseo, language);
     const model = settings.coordinator.model;
     const provider = model.split("/")[0]!;
-    // 묻는 모드로 띄워야 도구 차단을 빠져나간 호출도 권한 hook 이 거절한다. 모드를 정하지 않으면 사용자 설정에 따라 묻지 않는 모드일 수 있다.
+    // Claude 는 auto(분류기가 권한을 검토), Codex 는 auto-review(승인 요청을 리뷰어 하위 에이전트가 검토)로 띄운다(사용자 결정, 2026-12-01).
+    // 이 모드에서는 권한 요청이 플러그인 권한 hook 까지 오지 않을 수 있어, 보드 도구 밖의 호출을 플러그인이 거절한다고 보장하지 못한다.
+    // Claude 의 disallowedTools 는 그대로 남는다. 그 모드가 없는 provider 나 버전은 예전처럼 묻는 모드를 고른다.
     const modes = (await paseo.providers.listModes(provider).catch(() => null))?.modes ?? [];
-    const modeId = ["default", "plan", "read-only"].find((id) => modes.some((mode) => mode.id === id));
+    const preferred = COORDINATOR_MODES[provider] ?? [];
+    const modeId = [...preferred, "default", "plan", "read-only"].find((id) => modes.some((mode) => mode.id === id));
     const handle = await paseo.workspaces.ref(workspaceId).agents.create({
       title: language === "ko" ? "코디네이터" : "Coordinator",
       labels: { [ROLE_LABEL]: COORDINATOR },

@@ -583,7 +583,7 @@ const ko: typeof en = {
     notePlaceholder: "덧붙일 말 (선택)",
     goAhead: "제안대로 진행",
     sendAnswer: "답 보내기",
-    ask: "먼저 묻기",
+    ask: "질문하기",
     askPlaceholder: "결정하기 전에 무엇을 알고 싶나요?",
     sendAsk: "에이전트에게 묻기",
     qa: "문답",

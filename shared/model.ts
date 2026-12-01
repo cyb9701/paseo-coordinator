@@ -114,7 +114,7 @@ export type Ask = z.output<typeof askSchema>;
  * provider 마다 다르다(Claude 는 결과 글, Codex 는 plain_text 등). timeline 을 provider 별로 읽으면 provider 가 바뀔 때마다 놓치므로,
  * Paseo 가 모든 provider 에 같은 모양으로 주는 권한 hook 에서 직접 남긴다. 판정·요약이 읽는 대화에 이 답을 끼워 넣는다.
  * 빼면 "답해 주세요" 다음에 사람이 답한 사실이 대화에서 사라져, 이미 답한 질문이 다시 카드가 된다(pika-universe, impl-check 2e).
- * outcome: answered(답함), declined(거절·건너뜀. message 는 거절하며 보낸 글로, 코디네이터의 '먼저 묻기'면 그 질문이다), null(아직 열림).
+ * outcome: answered(답함), declined(거절·건너뜀. message 는 거절하며 보낸 글로, 코디네이터의 '질문하기'면 그 질문이다), null(아직 열림).
  */
 export const questionWindowSchema = z.object({
   id: z.string(),

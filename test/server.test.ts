@@ -887,6 +887,21 @@ test("the coordinator session is created without toolPolicy, with its tools allo
   assert.deepEqual((config.options as { allowedTools: string[] }).allowedTools, ["mcp__paseo__read_sessions", "mcp__paseo__record_judgment", "mcp__paseo__answer_fact", "mcp__paseo__review_reports"]);
   assert.equal((await store.read()).coordinator.agentId, "coord-1");
   assert.equal(created.length, 0);
+  // Claude 는 auto 로 띄운다(사용자 결정). 도구 차단은 그대로 둔다.
+  assert.equal(config.modeId, "auto");
+  assert.ok((config.options as { disallowedTools: string[] }).disallowedTools.includes("Bash"));
+
+  // Codex 는 auto-review 로 띄운다. Claude 전용 도구 옵션은 붙이지 않는다.
+  const codexStore = await tempStore();
+  await codexStore.update((state) => ({ state: { ...state, coordinator: { workspaceId: "wc", agentId: null } }, result: undefined }));
+  (paseo as unknown as { providers: unknown }).providers = {
+    listModes: async () => ({ modes: [{ id: "auto" }, { id: "auto-review" }, { id: "full-access" }] }),
+  };
+  const codexHome = new CoordinatorHome(codexStore, directory, "/home");
+  await codexHome.agent(paseo, { ...values, coordinator: { model: "codex/gpt-5.4", effort: null } }, "ko");
+  const codexConfig = (inputs[1] as { config: Record<string, unknown> }).config;
+  assert.equal(codexConfig.modeId, "auto-review");
+  assert.equal(codexConfig.options, undefined);
 });
 
 /** 판정 에이전트를 흉내 낸다: 코디네이터 워크스페이스에 만들어지고, 정해 둔 JSON 을 돌려준다. */
@@ -1085,7 +1100,7 @@ test("the coordinator does not list sub-agents as managed sessions", async () =>
 
 test("question windows are recorded from the permission hooks whatever the provider, and placed in the conversation by time", async () => {
   const store = await tempStore();
-  // 질문 문장으로 묻고 답하는 창, header 로만 묻는 창(다른 provider), 코디네이터의 '먼저 묻기'로 닫힌 창, 건너뛴 창.
+  // 질문 문장으로 묻고 답하는 창, header 로만 묻는 창(다른 provider), 코디네이터의 '질문하기'로 닫힌 창, 건너뛴 창.
   await rememberQuestionWindow(store, "a1", { id: "q1", input: { questions: [{ question: "무엇을 고칠까요?", header: "수정" }, { question: "배지 색은?" }] } });
   await resolveQuestionWindow(store, "a1", "q1", { behavior: "allow", updatedInput: { answers: { "무엇을 고칠까요?": "모두 수정", "배지 색은?": "PIKA 블루 #0064ff 유지" } } });
   await rememberQuestionWindow(store, "a1", { id: "permission-item_1", input: { questions: [{ header: "Question 1" }] } });

@@ -11,7 +11,7 @@ export function summaryForStopped(state: CoordinatorState | null, agentId: strin
   return summary.at >= first.at || decisions.some((item) => summary.decisionIds.includes(item.id)) ? summary : null;
 }
 
-/** 이 카드의 결정이 멈춘 뒤 사람이 '먼저 묻기'로 물은 것. 그 전의 질문은 앞선 결정에 대한 것이다. */
+/** 이 카드의 결정이 멈춘 뒤 사람이 '질문하기'로 물은 것. 그 전의 질문은 앞선 결정에 대한 것이다. */
 export function asksForStopped(state: CoordinatorState | null, agentId: string, decisions: readonly Decision[]): Ask[] {
   const first = decisions[0];
   if (!state || !first) return [];

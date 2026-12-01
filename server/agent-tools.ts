@@ -121,7 +121,7 @@ export async function recordDecision(store: StateStore, agentId: string, where: 
 
 /**
  * 이 에이전트가 아직 넘기지 않은 멈춘 결정을 사람에게 넘긴 것으로 표시한다. 턴이 끝나거나 질문 창이 뜰 때 부른다. 그때 에이전트는 기록을 마치고
- * 사람의 답을 기다린다. 이미 넘긴 결정은 시각을 바꾸지 않는다. '먼저 묻기'로 에이전트가 다시 일해도 카드가 다시 접히지 않게 하기 위해서다.
+ * 사람의 답을 기다린다. 이미 넘긴 결정은 시각을 바꾸지 않는다. '질문하기'로 에이전트가 다시 일해도 카드가 다시 접히지 않게 하기 위해서다.
  */
 export async function handOverDecisions(store: StateStore, agentId: string): Promise<void> {
   await store.update((state) => {

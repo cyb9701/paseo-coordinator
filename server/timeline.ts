@@ -46,7 +46,7 @@ export function clipMiddle(text: string, max: number): string {
 }
 
 /**
- * 닫힌 질문 창 하나를 대화 한 줄로. 거절하며 보낸 글이 플러그인 메시지(코디네이터의 '먼저 묻기')면 사람이 한 일이므로 user 로 둔다.
+ * 닫힌 질문 창 하나를 대화 한 줄로. 거절하며 보낸 글이 플러그인 메시지(코디네이터의 '질문하기')면 사람이 한 일이므로 user 로 둔다.
  * 그래야 describeSentMessage 가 사람이 한 일 한 줄로 읽는다.
  */
 function windowExchange(window: QuestionWindow): Exchange | null {

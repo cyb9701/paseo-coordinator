@@ -337,7 +337,7 @@ export function Fold({ items, ctx, leading }: { items: readonly (FoldItem | null
   const shown = items.filter((item): item is FoldItem => Boolean(item));
   if (shown.length === 0) return leading ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>{leading}</View> : null;
   const hint = shown.map((item) => (item.count ? `${item.label} ${item.count}` : item.label)).join(" · ");
-  // leading 은 카드의 보조 버튼(먼저 묻기, 에이전트 열기 등)이다. 펼치기 버튼과 한 줄에 모아 카드 높이를 줄인다.
+  // leading 은 카드의 보조 버튼(질문하기, 에이전트 열기 등)이다. 펼치기 버튼과 한 줄에 모아 카드 높이를 줄인다.
   return (
     <View style={{ gap: SPACE.md }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>

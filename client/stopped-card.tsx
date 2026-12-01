@@ -96,7 +96,7 @@ function StoppedDecision({
   );
 }
 
-/** '먼저 묻기' 한 번의 물음과 답. 물음은 3줄, 답은 8줄까지 보이고 넘치면 '더 보기'로 펼친다. 잘린 채 끝나면 답의 결론을 놓친다. */
+/** '질문하기' 한 번의 물음과 답. 물음은 3줄, 답은 8줄까지 보이고 넘치면 '더 보기'로 펼친다. 잘린 채 끝나면 답의 결론을 놓친다. */
 function AskBox({ ask, ctx }: { ask: Ask; ctx: ViewContext }) {
   const question = ctx.t("stopped.question", { text: ask.text });
   const answer = ask.answer ? ctx.t("stopped.answer", { text: ask.answer }) : null;
@@ -142,7 +142,7 @@ function RecordingCard({ agent, count, onPeek, ctx }: { agent: CardAgent; count:
 
 /**
  * 에이전트가 멈추고 사람에게 넘긴 결정들. 에이전트마다 카드 하나다. 에이전트가 턴을 끝내거나 질문 창을 띄울 때까지는 RecordingCard 로
- * 접는다. 제목은 지금 정할 것(요약의 할 일)이고, 결정마다 제목·제안·대안만 보인다. 앞뒤 상황과 근거, diff 는 '자세히 보기'에 접혀 있다. 더 알아야 하면 '먼저 묻기'로 에이전트에게 묻고, 답이 카드에 쌓인다.
+ * 접는다. 제목은 지금 정할 것(요약의 할 일)이고, 결정마다 제목·제안·대안만 보인다. 앞뒤 상황과 근거, diff 는 '자세히 보기'에 접혀 있다. 더 알아야 하면 '질문하기'로 에이전트에게 묻고, 답이 카드에 쌓인다.
  */
 export function StoppedCard({ agentId, decisions, ctx }: { agentId: string; decisions: readonly Decision[]; ctx: ViewContext }) {
   const { state } = useCoordinatorState();

@@ -196,7 +196,7 @@ test("a stopped card stays folded while the agent is still recording, until its 
   // 에이전트를 아직 읽지 못했으면 일하는 중으로 본다. 읽은 뒤에 접히면 카드가 바뀐 것처럼 보인다.
   assert.equal(handedOver(recording, null, false), false);
   assert.equal(handedOver(recording, "running", true), true);
-  // 서버가 넘긴 결정은 에이전트가 '먼저 묻기'에 답하느라 다시 일해도 펼친 채로 둔다.
+  // 서버가 넘긴 결정은 에이전트가 '질문하기'에 답하느라 다시 일해도 펼친 채로 둔다.
   const shown = recording.map((item) => ({ ...item, shownAt: "2026-11-27T10:00:00Z" }));
   assert.equal(handedOver(shown, "running", false), true);
   // 넘긴 뒤 새로 기록한 결정이 있으면 그 턴이 끝날 때까지 다시 접는다.

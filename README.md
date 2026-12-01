@@ -48,7 +48,7 @@ You press "Request digest"
     only within that digest, marked as information and not your decision
 ```
 
-While it works the button reads "Digest running…" and another request is refused. It never wakes up on its own, uses only its four board tools (every other permission request is denied), and never approves, chooses between options, grants permissions or accepts work.
+While it works the button reads "Digest running…" and another request is refused. It never wakes up on its own, is told to use only its four board tools, and never approves, chooses between options, grants permissions or accepts work.
 
 ## Screens
 
@@ -110,7 +110,7 @@ Open **Coordinator** from the sidebar, go to **Settings** and choose the project
 - State (decisions, requests, questions you asked agents, summaries, coordinator judgments, factual answers and work reports, messages waiting for a busy agent): `plugin-data/paseo-coordinator/state.json` under the Paseo home (`$PASEO_HOME` or `~/.paseo`), readable only by your account.
 - It reads each watched agent's messages to show what was asked and to build summaries.
 - It runs read-only `git` commands (`rev-parse`, `merge-base`, `diff`, `ls-files`), at most four workspaces at a time, in watched workspaces. Diffs are shown only for files the workspace changed.
-- The coordinator session runs with the coordinator model (default `claude/claude-sonnet-5-5`) in a mode that asks for permission. With Claude its four tools are on the allowed list; the plugin denies every other request, and with Claude its file and shell tools are removed. During a digest it reads the recent conversation of each idle session in the watched projects.
+- The coordinator session runs with the coordinator model (default `claude/claude-sonnet-5-5`) in Auto mode with Claude and Auto-review with Codex (other providers: a mode that asks for permission). With Claude its four tools are on the allowed list and its file and shell tools are removed. In these modes the provider's classifier or reviewer handles other permission requests, so they may not reach the plugin; in a mode that asks, the plugin denies them. During a digest it reads the recent conversation of each idle session in the watched projects.
 - The question finder runs one hidden agent with the coordinator model in the coordinator's workspace for each finished turn (to judge a turn with no card and to pick out your tasks; a message it already read is skipped), then archives it; at most two run at once, with no tools.
 - A summary runs one hidden agent with the summary model (default `claude/claude-haiku-5-5`) in the coordinator's workspace, then archives the agent. With Claude its tools are removed; with any provider it runs in a mode that asks for permission, and the plugin denies every request. Summaries run only when an agent stops for your decision, a turn fails (at most once every 10 minutes per agent), or you ask for one; at most two run at once. Turning summaries off stops the automatic ones; the button on a card still works.
 - Answers and instructions reach an agent only while it is idle, so they do not cut into a running turn.
