@@ -3,9 +3,9 @@ import { useMutation } from "@tanstack/react-query";
 import { Text, View } from "react-native";
 import { type Summary, summarizeRpc } from "../shared/model";
 import { useT } from "./i18n";
-import { breakSentences } from "./sentences";
+import { Markdown, MarkdownLines } from "./markdown-view";
 import { formatAgo } from "./time";
-import { Body, CtaButton, ErrorLine, Lines, Muted, Row, type ViewContext, SPACE, RADIUS } from "./ui";
+import { CtaButton, ErrorLine, Muted, Row, type ViewContext, SPACE, RADIUS, lineHeight } from "./ui";
 
 const STUCK_MS = 7 * 60_000;
 
@@ -49,6 +49,7 @@ export function SummaryBlock({ summary, agentId, ctx }: { summary: Summary | nul
     );
   }
   const result = summary.result;
+  const body = { color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") };
   return (
     <View
       style={{
@@ -67,23 +68,21 @@ export function SummaryBlock({ summary, agentId, ctx }: { summary: Summary | nul
         {again(ctx.t("summary.refresh"))}
       </View>
       <Row label={ctx.t("summary.before")} ctx={ctx}>
-        <Body text={result.before} ctx={ctx} />
+        <Markdown source={result.before} style={body} ctx={ctx} />
       </Row>
       <Row label={ctx.t("summary.ask")} ctx={ctx}>
-        <Body text={result.ask} ctx={ctx} strong />
+        <Markdown source={result.ask} style={{ ...body, fontWeight: "600" }} ctx={ctx} />
       </Row>
       {result.after.length ? (
         <Row label={ctx.t("summary.after")} ctx={ctx}>
-          <Lines items={result.after} ctx={ctx} />
+          <MarkdownLines items={result.after} ctx={ctx} />
         </Row>
       ) : null}
       {result.watchOut.length ? (
         <Row label={ctx.t("summary.watchOut")} ctx={ctx}>
           <View style={{ gap: SPACE.xs }}>
             {result.watchOut.map((item, index) => (
-              <Text key={index} selectable style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.body }}>
-                {breakSentences(`⚠ ${item}`)}
-              </Text>
+              <Markdown key={index} source={item} lead="⚠ " style={{ ...body, color: ctx.theme.colors.statusWarning }} ctx={ctx} />
             ))}
           </View>
         </Row>

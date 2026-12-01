@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type Decision, decisionTitle, fileDiffRpc, readAnswer } from "../shared/model";
-import { breakSentences } from "./sentences";
+import { Markdown } from "./markdown-view";
 import { formatAgo } from "./time";
 import { Chip, CodeBox, CtaButton, ErrorLine, Muted, Row, type ViewContext, SPACE, lineHeight } from "./ui";
 
@@ -88,26 +88,27 @@ function answerText(decision: Decision, text: string, ctx: ViewContext): string 
 export function DecisionDetails({ decision, ctx }: { decision: Decision; ctx: ViewContext }) {
   const assumptions = decision.evidence.filter((item) => item.basis === "assumption");
   const verified = decision.evidence.filter((item) => item.basis === "verified");
+  const meta = (color: string) => ({ color, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") });
+  // 사람이 쓴 답과 정해진 문구는 그대로 쓴다. 에이전트가 쓴 근거·대안만 Markdown 으로 읽는다.
   const line = (text: string, color = ctx.theme.colors.foreground) => (
-    <Text selectable style={{ color, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
+    <Text selectable style={meta(color)}>
       {text}
     </Text>
   );
+  const prose = (source: string, lead?: string, color = ctx.theme.colors.foreground) => <Markdown source={source} lead={lead} style={meta(color)} ctx={ctx} />;
   return (
     <View style={{ gap: SPACE.md }}>
       <Row label={ctx.t("decision.what")} ctx={ctx}>
-        <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }}>
-          {breakSentences(decision.decision)}
-        </Text>
+        <Markdown source={decision.decision} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} ctx={ctx} />
       </Row>
       <Row label={ctx.t("decision.why")} ctx={ctx}>
-        {line(breakSentences(decision.why))}
+        {prose(decision.why)}
       </Row>
-      {assumptions.length ? <Row label={ctx.t("decision.assumptions")} ctx={ctx}>{assumptions.map((item, index) => <View key={index}>{line(`? ${breakSentences(item.text)}`, ctx.theme.colors.statusWarning)}</View>)}</Row> : null}
-      {verified.length ? <Row label={ctx.t("decision.verified")} ctx={ctx}>{verified.map((item, index) => <View key={index}>{line(`✓ ${breakSentences(item.text)}`)}</View>)}</Row> : null}
+      {assumptions.length ? <Row label={ctx.t("decision.assumptions")} ctx={ctx}>{assumptions.map((item, index) => <View key={index}>{prose(item.text, "? ", ctx.theme.colors.statusWarning)}</View>)}</Row> : null}
+      {verified.length ? <Row label={ctx.t("decision.verified")} ctx={ctx}>{verified.map((item, index) => <View key={index}>{prose(item.text, "✓ ")}</View>)}</Row> : null}
       {decision.alternatives.length ? (
         <Row label={ctx.t("decision.alternatives")} ctx={ctx}>
-          {decision.alternatives.map((item, index) => <View key={index}>{line(`✗ ${item.option} — ${breakSentences(item.whyNot)}`)}</View>)}
+          {decision.alternatives.map((item, index) => <View key={index}>{prose(item.whyNot, `✗ ${item.option} — `)}</View>)}
         </Row>
       ) : null}
       <Row label={ctx.t("decision.undoCost")} ctx={ctx}>

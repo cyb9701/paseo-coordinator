@@ -2,7 +2,7 @@ import type { AgentRef } from "@getpaseo/plugin/client";
 import { useAgent, usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { sendInstructionRpc } from "../shared/model";
 import { CONTINUE_MESSAGE } from "../shared/messages";
 import type { BadgeSpec } from "./card-badges";
@@ -29,9 +29,9 @@ import {
   toolFacts,
 } from "./permissions";
 import { AnswerRow, type CardKind, type CardTopProps, InboxCard } from "./project-chip";
+import { Markdown } from "./markdown-view";
 import { SummaryBlock } from "./summary-view";
-import { breakSentences } from "./sentences";
-import { CodeBox, CtaButton, ErrorLine, ExpandableText, Fold, InstructionBox, SPACE, TextBox, type ViewContext, RADIUS, lineHeight } from "./ui";
+import { CodeBox, CtaButton, ErrorLine, Fold, InstructionBox, SPACE, TextBox, type ViewContext, RADIUS, lineHeight } from "./ui";
 
 export interface CardAgent {
   agentId: string;
@@ -42,7 +42,7 @@ export interface CardAgent {
 }
 
 /** 한 에이전트의 카드 머리. 위치와 기다린 시간은 머리가 그리고, 카드는 종류와 정할 것만 고른다. */
-export function agentHead(kind: CardKind, title: string, agent: CardAgent, extra?: { badges?: readonly BadgeSpec[]; extra?: string | null; color?: string }): CardTopProps {
+export function agentHead(kind: CardKind, title: string, agent: CardAgent, extra?: Pick<CardTopProps, "badges" | "extra" | "color" | "markdown">): CardTopProps {
   return { kind, title, workspaceId: agent.workspaceId, hostId: agent.hostId, since: agent.since, ...extra };
 }
 
@@ -79,10 +79,8 @@ function QuestionForm({
         <View key={item.question} style={{ gap: SPACE.md }}>
           {/* 에이전트의 질문은 길 때가 많다. 굵은 큰 글씨로 두면 벽처럼 보여서 본문 크기로 둔다. 짧은 머리말만 굵게 둔다. */}
           {item.header ? <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, fontWeight: "600" }}>{item.header}</Text> : null}
-          <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }}>
-            {breakSentences(item.question)}
-            {item.multiSelect ? `  ${ctx.t("permission.multiSelect")}` : ""}
-          </Text>
+          <Markdown source={item.question} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} ctx={ctx} />
+          {item.multiSelect ? <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{ctx.t("permission.multiSelect")}</Text> : null}
           <View style={{ gap: SPACE.sm }}>
             {item.options.map((option) => {
               const active = selected[item.question]?.includes(option.label) ?? false;
@@ -106,7 +104,9 @@ function QuestionForm({
                     {active ? "● " : "○ "}
                     {option.label}
                   </Text>
-                  {option.description ? <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{breakSentences(option.description)}</Text> : null}
+                  {option.description ? (
+                    <Markdown source={option.description} style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }} ctx={ctx} />
+                  ) : null}
                 </Pressable>
               );
             })}
@@ -248,9 +248,19 @@ export function PermissionBody({ request, agent, ctx }: { request: PermissionReq
               }
             : null,
           request.description && request.kind !== "question"
-            ? { label: ctx.t("permission.description"), content: <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body }}>{breakSentences(request.description)}</Text> }
+            ? { label: ctx.t("permission.description"), content: <Markdown source={request.description} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} ctx={ctx} /> }
             : null,
-          plan ? { label: ctx.t("permission.plan"), content: <CodeBox text={plan} ctx={ctx} maxHeight={320} /> } : null,
+          plan
+            ? {
+                label: ctx.t("permission.plan"),
+                // 계획은 길어서 높이를 막고 안에서 스크롤한다. Android 는 nestedScrollEnabled 가 없으면 안쪽이 스크롤되지 않는다.
+                content: (
+                  <ScrollView nestedScrollEnabled style={{ maxHeight: 320 }}>
+                    <Markdown source={plan} sentences={false} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} ctx={ctx} />
+                  </ScrollView>
+                ),
+              }
+            : null,
         ]}
       />
       {instructing ? (
@@ -281,9 +291,7 @@ function ErrorCard({ message, agent, ctx }: { message: string | null; agent: Car
   return (
     <InboxCard head={agentHead("error", title, agent)} ctx={ctx}>
       {before ? (
-        <ExpandableText text={breakSentences(before)} lines={2} ctx={ctx} style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }}>
-          {breakSentences(before)}
-        </ExpandableText>
+        <Markdown source={before} lines={2} ctx={ctx} style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} />
       ) : null}
       <AnswerRow
         ctx={ctx}

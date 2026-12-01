@@ -2,6 +2,7 @@ import { useWorkspace } from "@getpaseo/plugin/client";
 import type { ReactNode } from "react";
 import { Text, View } from "react-native";
 import type { BadgeSpec } from "./card-badges";
+import { inlineMarkdown } from "./markdown-view";
 import { toWorkspaceRef } from "./refs";
 import { formatAgo } from "./time";
 import { Badge, ExpandableText, RADIUS, SPACE, type ViewContext, cardPadding, lineHeight, withAlpha } from "./ui";
@@ -93,6 +94,11 @@ export interface CardTopProps {
   since: string;
   /** 종류 색을 바꿀 때(막힌 보고는 빨강). */
   color?: string;
+  /**
+   * 에이전트나 모델이 쓴 제목이라 `코드`, **굵게** 같은 기호를 글꼴로 바꿔 보인다. 에러 첫 줄과 권한 문구처럼 원문을 그대로 보여야 하는
+   * 제목은 끈다. `__proto__` 나 `src/**` 의 기호가 강조로 읽혀 원문이 바뀐다.
+   */
+  markdown?: boolean;
 }
 
 /**
@@ -103,7 +109,7 @@ export interface CardTopProps {
  * 에이전트 이름은 쓰지 않는다. 세션 제목이 첫 프롬프트 그대로라 '/pstack:poteto-mode 웹사이트의 …' 처럼 길고, 위치 줄을 두 줄로 밀어
  * 어디 일인지 읽는 데 방해만 됐다(사용자 결정). 에이전트로 가려면 '에이전트 열기'를 누른다.
  */
-export function CardTop({ kind, title, workspaceId, hostId, extra, badges = [], since, color, ctx }: CardTopProps & { ctx: ViewContext }) {
+export function CardTop({ kind, title, workspaceId, hostId, extra, badges = [], since, color, markdown = false, ctx }: CardTopProps & { ctx: ViewContext }) {
   const place = useWorkspace(toWorkspaceRef(hostId ?? ctx.hostId, workspaceId), (w) => ({ project: w.projectDisplayName, name: w.title ?? w.name }));
   const tint = color ?? kindColor(kind, ctx);
   const waited = ctx.now - Date.parse(since);
@@ -112,6 +118,7 @@ export function CardTop({ kind, title, workspaceId, hostId, extra, badges = [], 
   const metaLine = lineHeight(ctx.fonts.meta, "meta");
   // 제목은 문장마다 끊지 않고 이어 쓴다. 끊으면 두 문장짜리 할 일이 줄 끝이 들쭉날쭉한 두 줄이 되어 제목처럼 읽히지 않는다.
   const titleText = title.replace(/\s*\n+\s*/g, " ").trim();
+  const shown = markdown ? inlineMarkdown(titleText, ctx) : { text: titleText, content: titleText };
   const titleLine = lineHeight(ctx.fonts.heading, "title");
   return (
     <View style={{ gap: SPACE.sm }}>
@@ -130,12 +137,12 @@ export function CardTop({ kind, title, workspaceId, hostId, extra, badges = [], 
       <KindLabel kind={kind} color={tint} ctx={ctx} />
       <View style={{ gap: SPACE.xs }}>
         <ExpandableText
-          text={titleText}
+          text={shown.text}
           lines={3}
           ctx={ctx}
           style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.heading, fontWeight: "700", lineHeight: titleLine }}
         >
-          {titleText}
+          {shown.content}
         </ExpandableText>
         {extra || badges.length ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: SPACE.sm, rowGap: SPACE.xs }}>

@@ -10,6 +10,7 @@
     "RULES.md",
     "DESIGN.md",
     "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
     "assets/",
     "index.client.tsx",
     "index.server.ts",

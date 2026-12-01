@@ -10,6 +10,7 @@ import { boardCells, indexDecisions, pullRequestState, rowColumn, signals, sortR
 import { asksForStopped, errorHeadline, handedOver, summaryForError, summaryForStopped } from "../client/card-summaries";
 import { toAgentRef, toWorkspaceRef } from "../client/refs";
 import { breakSentences } from "../client/sentences";
+import { type Block, type Inline, parseInlineMarkdown, parseMarkdown, plainText, previewInline } from "../client/markdown";
 import { openRequestCounts, pickRecipient, requestsByWorkspace } from "../client/requests";
 import { isDestructiveCommand, type PermissionRequest } from "../client/permissions";
 
@@ -236,6 +237,7 @@ test("long texts break into one sentence per line", () => {
     "박스 수 규칙을 어떻게 할까요?\n총 팩 수가 있으면 공통입니다.\n지금은 첫 번째 안이 반영돼 있습니다(커밋 안 함).",
   );
   assert.equal(breakSentences("Ends here.) Next one! \"Quoted.\" Last"), "Ends here.)\nNext one!\n\"Quoted.\"\nLast");
+  assert.equal(breakSentences("**Done.** Next _one._ Last"), "**Done.**\nNext _one._\nLast");
   // 뒤에 글자가 바로 붙는 점, 코드, 목록 번호, 줄임말, 말줄임에서는 나누지 않는다.
   assert.equal(breakSentences("BoxRule.FromName reads v1.2 names."), "BoxRule.FromName reads v1.2 names.");
   assert.equal(breakSentences("Run `a. b` now. Then stop."), "Run `a. b` now.\nThen stop.");
@@ -380,4 +382,118 @@ test("counts: the inbox tab adds what to review to what waits on me, and the sid
   assert.equal(suggestionCount(state), 2);
   assert.equal(sidebarCount(state, ["a3"], directory), 7);
   assert.equal(sidebarCount(null, [], directoryOf({})), 0);
+});
+
+// 화면에 보일 글자만 꺼낸다. 블록 모양은 그대로 두고 칸 안의 글만 비교하려고 쓴다.
+const words = (inline: readonly Inline[]) => plainText(inline);
+
+test("markdown: paragraphs, headings and inline marks become styled runs without their symbols", () => {
+  const [heading, paragraph] = parseMarkdown("## Plan\n**Bold** *em* ~~old~~ `a.b` [docs](https://example.com) [local](./x.md)") as [Block, Block];
+  assert.deepEqual(heading, { kind: "heading", level: 2, inline: [{ kind: "text", text: "Plan" }] });
+  assert.equal(paragraph.kind, "paragraph");
+  const inline = (paragraph as Extract<Block, { kind: "paragraph" }>).inline;
+  assert.deepEqual(
+    inline.filter((node) => node.kind !== "text"),
+    [
+      { kind: "strong", children: [{ kind: "text", text: "Bold" }] },
+      { kind: "em", children: [{ kind: "text", text: "em" }] },
+      { kind: "del", children: [{ kind: "text", text: "old" }] },
+      { kind: "code", text: "a.b" },
+      { kind: "link", href: "https://example.com", children: [{ kind: "text", text: "docs" }] },
+    ],
+  );
+  // 웹 주소가 아닌 링크는 눌러도 갈 곳이 없어 글자만 남는다.
+  assert.equal(words(inline), "Bold em old a.b docs local");
+});
+
+test("markdown: a line break inside a paragraph stays a line break, and <br> too", () => {
+  const [paragraph] = parseMarkdown("first line\nsecond<br>third", { sentences: false }) as [Extract<Block, { kind: "paragraph" }>];
+  assert.equal(words(paragraph.inline), "first line\nsecond\nthird");
+});
+
+test("markdown: code blocks keep their text exactly, sentences and all", () => {
+  assert.deepEqual(parseMarkdown("```ts\nconst a = 1. Then b. **not bold**\n```"), [{ kind: "code", text: "const a = 1. Then b. **not bold**" }]);
+});
+
+test("markdown: ordered, unordered, nested and task lists", () => {
+  const [ordered, bullets, tasks] = parseMarkdown("3. three\n4. four\n\n- outer\n  - inner\n\n* [ ] open\n* [x] done") as Extract<Block, { kind: "list" }>[];
+  assert.equal(ordered!.ordered, true);
+  assert.equal(ordered!.start, 3);
+  assert.deepEqual(ordered!.items.map((item) => item.blocks), [[{ kind: "paragraph", inline: [{ kind: "text", text: "three" }] }], [{ kind: "paragraph", inline: [{ kind: "text", text: "four" }] }]]);
+  assert.equal(bullets!.ordered, false);
+  const nested = bullets!.items[0]!.blocks[1] as Extract<Block, { kind: "list" }>;
+  assert.equal(nested.kind, "list");
+  assert.deepEqual(nested.items[0]!.blocks, [{ kind: "paragraph", inline: [{ kind: "text", text: "inner" }] }]);
+  assert.deepEqual(tasks!.items.map((item) => item.checked), [false, true]);
+  assert.equal(bullets!.items[0]!.checked, null);
+});
+
+test("markdown: blockquotes, rules and tables with their alignment", () => {
+  const [quote, rule, table] = parseMarkdown("> quoted\n\n---\n\n| Name | Size |\n|:--|--:|\n| a.ts | 12 |\n| b.ts | 3 |");
+  assert.deepEqual(quote, { kind: "quote", blocks: [{ kind: "paragraph", inline: [{ kind: "text", text: "quoted" }] }] });
+  assert.deepEqual(rule, { kind: "rule" });
+  assert.equal(table!.kind, "table");
+  const grid = table as Extract<Block, { kind: "table" }>;
+  assert.deepEqual(grid.align, ["left", "right"]);
+  assert.deepEqual(grid.header.map(words), ["Name", "Size"]);
+  assert.deepEqual(grid.rows.map((row) => row.map(words)), [["a.ts", "12"], ["b.ts", "3"]]);
+});
+
+test("markdown: sentences break into lines in paragraphs and list items, never in code, tables or headings", () => {
+  const blocks = parseMarkdown("# Title. Still title\n\nFirst one. **Second** one.\n\n- Item a. Item b.\n\n| a. b | c |\n|--|--|\n| d. e | f |\n\n```\nx. y\n```");
+  const [heading, paragraph, list, table, code] = blocks as [Extract<Block, { kind: "heading" }>, Extract<Block, { kind: "paragraph" }>, Extract<Block, { kind: "list" }>, Extract<Block, { kind: "table" }>, Extract<Block, { kind: "code" }>];
+  assert.equal(words(heading.inline), "Title. Still title");
+  // 문장 경계가 굵은 글씨 앞에 걸려도 나눈다.
+  assert.equal(words(paragraph.inline), "First one.\nSecond one.");
+  assert.equal(words((list.items[0]!.blocks[0] as Extract<Block, { kind: "paragraph" }>).inline), "Item a.\nItem b.");
+  assert.deepEqual(table.rows.map((row) => row.map(words)), [["d. e", "f"]]);
+  assert.equal(code.text, "x. y");
+  // 에이전트가 문단을 나눠 쓴 글은 끄고 그대로 둔다.
+  const [plain] = parseMarkdown("One. Two.", { sentences: false }) as [Extract<Block, { kind: "paragraph" }>];
+  assert.equal(words(plain.inline), "One. Two.");
+});
+
+test("markdown: a lead goes in front of the first paragraph, or on its own line before a list", () => {
+  const [first] = parseMarkdown("Assumes **v2**", { lead: "⚠ " }) as [Extract<Block, { kind: "paragraph" }>];
+  assert.equal(words(first.inline), "⚠ Assumes v2");
+  const [lead, list] = parseMarkdown("- one\n- two", { lead: "A. " });
+  assert.deepEqual(lead, { kind: "paragraph", inline: [{ kind: "text", text: "A." }] });
+  assert.equal(list!.kind, "list");
+});
+
+test("markdown: a collapsed preview shows no markdown symbols", () => {
+  const source = [
+    "## Result",
+    "**Done.** See `src/app.ts` and [the PR](https://example.com/pr/1).",
+    "",
+    "- [x] tests pass",
+    "- lint ~~fails~~ passes",
+    "  1. nested step",
+    "",
+    "> note from the agent",
+    "",
+    "| File | Lines |",
+    "|---|---:|",
+    "| a.ts | 12 |",
+    "",
+    "```bash",
+    "npm test",
+    "```",
+    "",
+    "---",
+    "end",
+  ].join("\n");
+  const preview = plainText(previewInline(parseMarkdown(source)));
+  for (const symbol of ["**", "~~", "`", "|", "```", "##", "> ", "- ", "---", "[x]", "]("]) {
+    assert.equal(preview.includes(symbol), false, `preview shows ${symbol}: ${preview}`);
+  }
+  // 글은 모두 남고, 목록은 글머리로, 표는 칸 사이 점으로 읽힌다.
+  assert.equal(
+    preview,
+    "Result\nDone.\nSee src/app.ts and the PR.\n☑ tests pass\n• lint fails passes\n1. nested step\nnote from the agent\nFile · Lines\na.ts · 12\nnpm test\nend",
+  );
+});
+
+test("markdown: a card title reads code and bold without their symbols", () => {
+  assert.equal(plainText(parseInlineMarkdown("Run `npm test` in **web**")), "Run npm test in web");
 });

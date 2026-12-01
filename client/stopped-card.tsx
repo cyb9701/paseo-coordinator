@@ -10,8 +10,8 @@ import { DecisionDetails } from "./decision-view";
 import { type CardAgent, OpenAgentButton, PermissionBody, agentHead } from "./permission-cards";
 import { usePending } from "./pending-store";
 import { AnswerRow, Badges, InboxCard } from "./project-chip";
+import { Markdown } from "./markdown-view";
 import { toAgentRef } from "./refs";
-import { breakSentences } from "./sentences";
 import { SummaryBlock } from "./summary-view";
 import { formatAgo } from "./time";
 import { CtaButton, ErrorLine, ExpandableText, Fold, InstructionBox, Muted, RADIUS, SPACE, TextBox, type ViewContext, lineHeight } from "./ui";
@@ -63,8 +63,6 @@ function StoppedDecision({
   ctx: ViewContext;
 }) {
   const assumption = decision.evidence.find((item) => item.basis === "assumption");
-  const proposal = breakSentences(decision.decision);
-  const assumed = assumption ? breakSentences(`⚠ ${assumption.text}`) : null;
   return (
     <View style={{ gap: SPACE.sm, paddingLeft: SPACE.lg, borderLeftWidth: 2, borderColor: ctx.theme.colors.border }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: SPACE.md, rowGap: SPACE.xs }}>
@@ -75,14 +73,10 @@ function StoppedDecision({
         <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{ctx.t(`decisionKinds.${decision.kind}`)}</Text>
         {showBadges ? <Badges badges={decisionBadges([decision])} ctx={ctx} /> : null}
       </View>
-      <ExpandableText text={proposal} lines={2} ctx={ctx} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }}>
-        {proposal}
-      </ExpandableText>
-      {assumed ? (
+      <Markdown source={decision.decision} lines={2} ctx={ctx} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} />
+      {assumption ? (
         // 가정은 문장마다 줄을 바꿔 두 문장이 흔해서 두 줄까지 보인다. 한 줄로 두면 짧은 가정에도 '더 보기'가 붙었다.
-        <ExpandableText text={assumed} lines={2} ctx={ctx} style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
-          {assumed}
-        </ExpandableText>
+        <Markdown source={assumption.text} lead="⚠ " lines={2} ctx={ctx} style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }} />
       ) : null}
       {onChoose && decision.alternatives.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm, paddingTop: SPACE.xxs }}>
@@ -99,17 +93,15 @@ function StoppedDecision({
 /** '질문하기' 한 번의 물음과 답. 물음은 3줄, 답은 8줄까지 보이고 넘치면 '더 보기'로 펼친다. 잘린 채 끝나면 답의 결론을 놓친다. */
 function AskBox({ ask, ctx }: { ask: Ask; ctx: ViewContext }) {
   const question = ctx.t("stopped.question", { text: ask.text });
-  const answer = ask.answer ? ctx.t("stopped.answer", { text: ask.answer }) : null;
   const meta = { fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") };
   return (
     <View style={{ gap: SPACE.xs, padding: 10, borderRadius: RADIUS.md, backgroundColor: ctx.theme.colors.surface0 }}>
       <ExpandableText text={question} lines={3} ctx={ctx} style={{ ...meta, color: ctx.theme.colors.foreground, fontWeight: "600" }}>
         {question}
       </ExpandableText>
-      {answer ? (
-        <ExpandableText text={answer} lines={8} ctx={ctx} style={{ ...meta, color: ctx.theme.colors.foreground }}>
-          {answer}
-        </ExpandableText>
+      {ask.answer ? (
+        // 답은 에이전트가 문단과 목록을 나눠 쓴 글이라 문장마다 다시 끊지 않는다.
+        <Markdown source={ask.answer} lead={`${ctx.t("stopped.answerLead")} `} sentences={false} lines={8} ctx={ctx} style={{ ...meta, color: ctx.theme.colors.foreground }} />
       ) : (
         <Text style={{ ...meta, color: ctx.theme.colors.foregroundMuted }}>{ctx.t("stopped.waitingAnswer", { ago: formatAgo(ask.at, ctx.now, ctx.t) })}</Text>
       )}
@@ -180,6 +172,7 @@ export function StoppedCard({ agentId, decisions, ctx }: { agentId: string; deci
       head={agentHead("decision", headline(decisions, ready?.ask ?? null, ctx), cardAgent, {
         extra: ctx.t("kinds.decision", { count: decisions.length }),
         badges: [...summaryBadges(covering), ...decisionBadges(decisions)],
+        markdown: true,
       })}
       ctx={ctx}
     >

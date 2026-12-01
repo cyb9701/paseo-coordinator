@@ -6,7 +6,6 @@ import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { readError } from "../shared/errors";
 import { type Fonts, useFonts } from "./fonts";
 import type { T } from "./i18n";
-import { breakSentences } from "./sentences";
 
 export interface ViewContext {
   theme: PluginTheme;
@@ -303,24 +302,6 @@ export function Row({ label, children, ctx }: { label: string; children: ReactNo
   );
 }
 
-export function Lines({ items, ctx, muted = false }: { items: readonly string[]; ctx: ViewContext; muted?: boolean }) {
-  const size = muted ? ctx.fonts.meta : ctx.fonts.body;
-  const style = { color: muted ? ctx.theme.colors.foregroundMuted : ctx.theme.colors.foreground, fontSize: size, lineHeight: lineHeight(size, muted ? "meta" : "body") };
-  // 항목이 여러 줄로 넘어갈 때 글머리 아래로 들여 써야 항목끼리 구분된다.
-  return (
-    <View style={{ gap: 4 }}>
-      {items.map((item, index) => (
-        <View key={index} style={{ flexDirection: "row", gap: 6 }}>
-          <Text style={style}>•</Text>
-          <Text selectable style={{ ...style, flex: 1 }}>
-            {breakSentences(item)}
-          </Text>
-        </View>
-      ))}
-    </View>
-  );
-}
-
 export interface FoldItem {
   label: string;
   /** 닫혀 있을 때 이름 옆에 보일 개수. 위험처럼 몇 개인지가 펼칠지 정하는 단서가 될 때 쓴다. */
@@ -519,14 +500,6 @@ export function Muted({ text, ctx }: { text: string; ctx: ViewContext }) {
   return <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta }}>{text}</Text>;
 }
 
-export function Body({ text, ctx, strong = false }: { text: string; ctx: ViewContext; strong?: boolean }) {
-  return (
-    <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body"), fontWeight: strong ? "600" : "400" }}>
-      {breakSentences(text)}
-    </Text>
-  );
-}
-
 /** 글의 대략적인 폭(px). 한글·한자처럼 넓은 글자는 글자 크기만큼, 영문·숫자·기호는 그 절반으로 센다. */
 function textWidth(text: string, fontSize: number): number {
   let width = 0;
@@ -547,6 +520,7 @@ export function ExpandableText({
   lines,
   style,
   ctx,
+  expanded,
 }: {
   children: ReactNode;
   /** 넘치는지 어림할 원문. 줄바꿈이 있으면 줄마다 따로 센다. */
@@ -554,6 +528,11 @@ export function ExpandableText({
   lines: number;
   style: object;
   ctx: ViewContext;
+  /**
+   * 펼쳤을 때 children 대신 그릴 것. Markdown 은 목록·표·코드 상자를 View 로 쌓아서 줄 수로 자를 수 없다. 접힌 동안은 children(한 Text 로
+   * 편 미리보기)을 자르고, 펼치거나 넘치지 않으면 이것을 그린다. 이때는 글을 고르고 링크를 누를 수 있게 '접기'만 따로 누르게 둔다.
+   */
+  expanded?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [measured, setMeasured] = useState(false);
@@ -561,6 +540,18 @@ export function ExpandableText({
   const width = ctx.compact ? LINE_WIDTH.compact : LINE_WIDTH.wide;
   const estimated = text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(textWidth(line, fontSize) / width)), 0);
   const overflow = measured || estimated > lines;
+  if (expanded && (open || !overflow)) {
+    return (
+      <View style={{ gap: 2 }}>
+        {expanded}
+        {overflow ? (
+          <Pressable accessibilityRole="button" onPress={() => setOpen(false)}>
+            <Text style={{ color: ctx.theme.colors.accent, fontSize: ctx.fonts.meta }}>{ctx.t("common.less")}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  }
   return (
     <Pressable accessibilityRole={overflow ? "button" : undefined} disabled={!overflow} onPress={() => setOpen((value) => !value)} style={{ gap: 2 }}>
       <Text

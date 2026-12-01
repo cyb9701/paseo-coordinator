@@ -5,9 +5,9 @@ import { View } from "react-native";
 import { type Todo, todoDismissRpc, todoDoneRpc } from "../shared/model";
 import { useCardAgent } from "./coordinator-view";
 import { OpenAgentButton, agentHead } from "./permission-cards";
+import { Markdown } from "./markdown-view";
 import { AnswerRow, InboxCard } from "./project-chip";
-import { breakSentences } from "./sentences";
-import { CodeBox, CtaButton, ErrorLine, ExpandableText, SPACE, TextBox, type ViewContext, lineHeight } from "./ui";
+import { CodeBox, CtaButton, ErrorLine, SPACE, TextBox, type ViewContext, lineHeight } from "./ui";
 
 /**
  * 에이전트가 사람에게 맡긴 일 한 건(명령 실행, secret 등록, 업체에 계정 요청 등). 제목이 할 일이고, 그 아래 설명과 그대로 실행할 명령이다.
@@ -21,14 +21,11 @@ export function TodoCard({ todo, ctx }: { todo: Todo; ctx: ViewContext }) {
   const dismiss = useMutation({ mutationFn: () => dismissCall({ id: todo.id }) });
   const [note, setNote] = useState("");
   const agent = useCardAgent(todo.agentId, todo.workspaceId, todo.at, ctx);
-  const detail = breakSentences(todo.detail);
   // 보낸 뒤 상태가 다시 오기 전까지 카드가 남아 있다. 그동안 다시 눌러 같은 알림이 두 번 가지 않게 막는다.
   const busy = done.isPending || done.isSuccess || dismiss.isPending || dismiss.isSuccess;
   return (
-    <InboxCard head={agentHead("todo", todo.title, agent, { extra: todo.source === "judge" ? ctx.t("todo.fromMessage") : null })} ctx={ctx}>
-      <ExpandableText text={detail} lines={3} ctx={ctx} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }}>
-        {detail}
-      </ExpandableText>
+    <InboxCard head={agentHead("todo", todo.title, agent, { extra: todo.source === "judge" ? ctx.t("todo.fromMessage") : null, markdown: true })} ctx={ctx}>
+      <Markdown source={todo.detail} lines={3} ctx={ctx} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} />
       {todo.command ? <CodeBox text={todo.command} ctx={ctx} maxHeight={160} /> : null}
       <AnswerRow
         ctx={ctx}

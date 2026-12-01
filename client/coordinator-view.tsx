@@ -17,12 +17,13 @@ import { useCoordinatorState } from "./coordinator-state";
 import { reportBadges } from "./card-badges";
 import { DiffToggle } from "./decision-view";
 import { useT } from "./i18n";
+import { Markdown, MarkdownLines } from "./markdown-view";
 import { type CardAgent, OpenAgentButton, agentHead } from "./permission-cards";
 import { AnswerRow, InboxCard } from "./project-chip";
 import { toAgentRef } from "./refs";
 import { breakSentences } from "./sentences";
 import { formatAgo } from "./time";
-import { CtaButton, ErrorLine, ExpandableText, Fold, InstructionBox, Lines, Muted, RADIUS, SPACE, TextBox, type ViewContext, cardPadding, lineHeight } from "./ui";
+import { CtaButton, ErrorLine, Fold, InstructionBox, Muted, RADIUS, SPACE, TextBox, type ViewContext, cardPadding, lineHeight } from "./ui";
 
 /** 카드 머리에 쓸 에이전트. 판정과 보고는 에이전트 id 만 갖고 있어서 이름과 위치를 Paseo 에서 읽는다. */
 export function useCardAgent(agentId: string, workspaceId: string, since: string, ctx: ViewContext): CardAgent {
@@ -42,9 +43,7 @@ function FactLine({ fact, ctx }: { fact: FactAnswer; ctx: ViewContext }) {
   return (
     <View style={{ gap: SPACE.xxs }}>
       <Muted text={`${title ?? ctx.t("common.untitledAgent")} · ${formatAgo(fact.at, ctx.now, ctx.t)}`} ctx={ctx} />
-      <Text selectable style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
-        {breakSentences(fact.answer)}
-      </Text>
+      <Markdown source={fact.answer} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }} ctx={ctx} />
     </View>
   );
 }
@@ -168,11 +167,14 @@ export function QuestionJudgmentCard({ judgment, ctx }: { judgment: Judgment; ct
   const agent = useCardAgent(judgment.agentId, judgment.workspaceId, judgment.at, ctx);
   const done = reply.isSuccess || dismiss.isSuccess;
   return (
-    <InboxCard head={agentHead("question", judgment.question ?? ctx.t("judgment.kindQuestion"), agent)} ctx={ctx}>
+    <InboxCard head={agentHead("question", judgment.question ?? ctx.t("judgment.kindQuestion"), agent, { markdown: true })} ctx={ctx}>
       {judgment.needsInput ? (
-        <Text selectable style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
-          {`${ctx.t("judgment.needsInput")} ${breakSentences(judgment.needsInput)}`}
-        </Text>
+        <Markdown
+          source={judgment.needsInput}
+          lead={`${ctx.t("judgment.needsInput")} `}
+          style={{ color: ctx.theme.colors.statusWarning, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}
+          ctx={ctx}
+        />
       ) : null}
       {judgment.options.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm }}>
@@ -196,14 +198,13 @@ export function QuestionJudgmentCard({ judgment, ctx }: { judgment: Judgment; ct
         }
       />
       {judgment.reason ? (
-        <ExpandableText
-          text={breakSentences(judgment.reason)}
+        <Markdown
+          source={judgment.reason}
+          lead={`${ctx.t("judgment.reason")} `}
           lines={2}
           ctx={ctx}
           style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}
-        >
-          {`${ctx.t("judgment.reason")} ${breakSentences(judgment.reason)}`}
-        </ExpandableText>
+        />
       ) : null}
       {reply.data?.delivery === "queued" ? <Muted text={ctx.t("common.queued")} ctx={ctx} /> : null}
       <ErrorLine error={reply.error ?? dismiss.error} ctx={ctx} />
@@ -221,7 +222,7 @@ export function ReviewJudgmentCard({ judgment, ctx }: { judgment: Judgment; ctx:
   const dismiss = useMutation({ mutationFn: () => dismissCall({ agentId: judgment.agentId }) });
   const agent = useCardAgent(judgment.agentId, judgment.workspaceId, judgment.at, ctx);
   return (
-    <InboxCard head={agentHead("review", judgment.check ?? ctx.t("judgment.kindReview"), agent)} ctx={ctx}>
+    <InboxCard head={agentHead("review", judgment.check ?? ctx.t("judgment.kindReview"), agent, { markdown: true })} ctx={ctx}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
         <CtaButton label={ctx.t("judgment.checked")} tone="primary" disabled={dismiss.isPending || dismiss.isSuccess} theme={ctx.theme} onPress={() => dismiss.mutate()} />
         <OpenAgentButton agent={agent} ctx={ctx} />
@@ -246,19 +247,17 @@ export function ReportCard({ report, ctx }: { report: Report; ctx: ViewContext }
     : review.note
       ? ctx.t("report.needsPerson", { note: review.note })
       : ctx.t("report.needsPersonNoNote");
-  const body = report.title ? breakSentences(report.summary) : null;
   return (
     <InboxCard
       head={agentHead("report", report.title ?? report.summary, agent, {
         badges: reportBadges(report),
         color: report.status === "blocked" ? ctx.theme.colors.statusDanger : undefined,
+        markdown: true,
       })}
       ctx={ctx}
     >
-      {body ? (
-        <ExpandableText text={body} lines={3} ctx={ctx} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }}>
-          {body}
-        </ExpandableText>
+      {report.title ? (
+        <Markdown source={report.summary} lines={3} ctx={ctx} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} />
       ) : null}
       <Text selectable style={{ color: review ? ctx.theme.colors.statusWarning : ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>
         {breakSentences(verdict)}
@@ -276,7 +275,7 @@ export function ReportCard({ report, ctx }: { report: Report; ctx: ViewContext }
           {
             label: ctx.t("report.evidence"),
             count: report.evidence.length,
-            content: <Lines items={report.evidence.map((item) => `${item.basis === "verified" ? "✓" : "?"} ${item.text}`)} ctx={ctx} />,
+            content: <MarkdownLines items={report.evidence.map((item) => `${item.basis === "verified" ? "✓" : "?"} ${item.text}`)} ctx={ctx} />,
           },
           report.files.length
             ? {
