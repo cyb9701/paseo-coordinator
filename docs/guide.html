@@ -164,9 +164,9 @@
         <h4><span class="dot" style="background:var(--purple)"></span>코디네이터</h4>
         <dl>
           <dt>언제</dt><dd>정상으로 끝난 턴마다 · <code>세션 점검</code>을 누를 때 · 항상 켜짐 (할 일은 이미 읽은 메시지면 건너뜀)</dd>
-          <dt>모델</dt><dd>코디네이터 모델 · 일회용 숨은 세션 · 동시 2개 · 도구 없음</dd>
+          <dt>모델</dt><dd>코디네이터 모델 · 일회용 숨은 세션 · 동시 2개 · Claude 는 도구를 빼고 띄움, 어느 provider 든 권한을 묻는 모드라 권한 요청은 플러그인이 모두 거절</dd>
           <dt>하는 일</dt><dd>모델 호출 한 번으로: 그 세션 하나를 읽고 question / idle 판정 → 카드. 마지막 메시지에서 사람의 계정·자격 증명·기기나 바깥 사람이 필요한 일 → 내가 할 일 카드 (다른 카드가 있거나 에이전트가 다시 일해도). 그 턴의 완료 보고를 대화와 대조 → verified 닫음 / needsPerson 확인 필요. 커밋·푸시·테스트처럼 에이전트가 할 수 있는 일은 뽑지 않음</dd>
-          <dt>읽는 것</dt><dd>이 턴의 대화 + 질문 창에서 고른 답. 다른 에이전트·하위 에이전트의 보고는 사람 말이 아님. 긴 메시지는 가운데를 줄여 끝을 남김 (아래 5 · 대화 재료)</dd>
+          <dt>읽는 것</dt><dd>그 턴 끝까지의 최근 대화(교환 12개, 할 일은 마지막 에이전트 메시지에서만) + 질문 창에서 고른 답. 다른 에이전트·하위 에이전트의 보고는 사람 말이 아님. 긴 메시지는 가운데를 줄여 끝을 남김 (아래 5 · 대화 재료)</dd>
           <dt>사실 질문</dt><dd>브랜치 · PR · 바뀐 파일 · 파일을 바꾼 워크스페이스 중 하나만 물으면 종류와 대상(목록에서 고른 워크스페이스 id, 또는 경로)만 냄. 값은 쓰지 않음</dd>
           <dt>말 걸기</dt><dd class="no-talk">안 함 (사실 대답은 플러그인 코드가 값을 읽어 보냄)</dd>
           <dt>예전</dt><dd>이름은 '질문 찾기'. 다이제스트의 코디네이터 세션이 따로 하던 판정·보고 검토를 이 실행 하나로 합침 (사용자 결정, 2026-12-01)</dd>
@@ -200,7 +200,7 @@
         </dl>
       </div>
     </div>
-    <p class="muted" style="margin-top:10px">코디네이터·코디네이터 대화 세션·요약 에이전트는 모두 <code>~/.paseo/plugin-data/paseo-coordinator/coordinator</code> 워크스페이스 하나(프로젝트 <code>coordinator</code>)에서 돕니다. 코디네이터·요약은 숨은(background) 일회용 에이전트이고 도구 없이 받은 글만 읽습니다. 대화 세션은 읽기 도구 2개(<code>read_sessions</code> <code>read_records</code>)만 쓸 수 있습니다. 판정의 정의는 코디네이터의 프롬프트와 출력 하나뿐입니다.</p>
+    <p class="muted" style="margin-top:10px">코디네이터·코디네이터 대화 세션·요약 에이전트는 모두 <code>~/.paseo/plugin-data/paseo-coordinator/coordinator</code> 워크스페이스 하나(프로젝트 <code>coordinator</code>)에서 돕니다. 코디네이터·요약은 숨은(background) 일회용 에이전트이고 받은 글만 읽습니다(Claude 는 도구를 빼고, 어느 provider 든 권한 요청은 플러그인이 거절). 대화 세션은 읽기 도구 2개(<code>read_sessions</code> <code>read_records</code>)만 쓸 수 있습니다. 판정의 정의는 코디네이터의 프롬프트와 출력 하나뿐입니다.</p>
   </section>
 
   <section id="cards">
@@ -213,7 +213,7 @@
         <tr><td><b>에러</b></td><td><span class="pill p-gray">코드</span></td><td>턴 실패. 모든 프로젝트</td><td><span class="pill p-red">내 결정 필요</span></td><td>에이전트마다 1</td></tr>
         <tr><td><b>멈춘 결정</b></td><td><span class="pill p-gray">코드</span> + <span class="pill p-yellow">요약</span></td><td><code>record_decision</code> 이 멈춤 규칙에 걸림 (아래 5). 턴이 끝나거나 질문 창이 뜰 때까지 <code>기록하는 중</code>으로 접힘</td><td><span class="pill p-red">내 결정 필요</span></td><td>에이전트마다 1</td></tr>
         <tr><td><b>판정: question</b></td><td><span class="pill p-purple">코디네이터</span></td><td>에이전트가 말로 사람에게 묻고 턴을 끝냄 (위 카드가 없을 때)</td><td><span class="pill p-red">내 결정 필요</span></td><td>에이전트마다 1</td></tr>
-        <tr><td><b>막힌 보고</b></td><td><span class="pill p-gray">코드</span></td><td><code>report_work</code> 를 <code>blocked</code> 로 남김(한 줄 제목 + 막힌 이유). 사람이 <code>확인함</code>을 누를 때까지</td><td><span class="pill p-red">내 결정 필요</span></td><td>보고마다 1</td></tr>
+        <tr><td><b>막힌 보고</b></td><td><span class="pill p-gray">코드</span></td><td><code>report_work</code> 를 <code>blocked</code> 로 남김(한 줄 제목 + 막힌 이유). 사람이 <code>확인함</code>을 누르거나, 같은 에이전트가 다시 보고하거나, 보고 뒤 받은 메시지로 일하고 턴을 정상으로 끝낼 때까지(보고한 그 턴은 닫지 않음)</td><td><span class="pill p-red">내 결정 필요</span></td><td>보고마다 1</td></tr>
         <tr><td><b>내가 할 일</b></td><td><span class="pill p-gray">코드</span> / <span class="pill p-purple">코디네이터</span></td><td><code>request_action</code> 을 남김, 또는 코디네이터가 턴 끝 메시지에서 뽑음 (사람의 계정·자격 증명·기기·바깥 연락이 필요한 일만, 같은 제목은 한 번). <code>했음</code> → 닫고 에이전트에게 알림 · <code>내리기</code> → 알리지 않고 닫음</td><td><span class="pill p-yellow">내가 할 일</span></td><td>할 일마다 1</td></tr>
         <tr><td><b>진행한 결정</b></td><td><span class="pill p-gray">코드</span></td><td><code>record_decision</code> 이 멈춤 규칙에 안 걸림</td><td><span class="pill p-yellow">확인 필요</span></td><td>결정마다 1</td></tr>
         <tr><td><b>어긋난 보고</b></td><td><span class="pill p-gray">코드</span> → <span class="pill p-purple">코디네이터</span> 검토</td><td><code>done</code> 보고를 코디네이터가 그 턴이 끝날 때(놓치면 <code>세션 점검</code> 때) needsPerson 으로 봄(대화와 어긋남, 잘못된 길일 수 있음). 메모가 붙음</td><td><span class="pill p-yellow">확인 필요</span></td><td>보고마다 1</td></tr>
@@ -270,11 +270,11 @@
           <div class="node">사람이 <code>세션 점검</code></div>
           <div class="down">↓</div>
           <div class="node q">이미 점검 중?</div>
-          <div class="split"><div class="node"><div class="label">예</div>버튼 막힘 <code>점검 중… 3/7</code> · 서버도 거절</div><div class="node"><div class="label">아니오</div>점검할 것을 셈 ↓</div></div>
+          <div class="split"><div class="node"><div class="label">예</div>버튼 막힘 <code>점검 중… 3/7</code> · 서버도 거절</div><div class="node"><div class="label">아니오</div>점검할 것을 셈 (없으면 <code>점검할 것이 없습니다</code>) ↓</div></div>
           <div class="down">↓</div>
           <div class="node">① 쉬는 세션마다 B 와 같은 코디네이터 실행 (이미 읽은 메시지도 다시 판정 · 일하는 중인 세션은 건너뜀)</div>
           <div class="down">↓</div>
-          <div class="node">② 검토 전 완료 보고마다 그 보고를 남긴 턴이 끝날 때까지의 대화로 검토 (읽을 수 있는 대화보다 오래된 보고는 안 함)</div>
+          <div class="node">② 검토 전 완료 보고마다 그 보고를 남긴 턴이 끝날 때까지의 대화로 검토 (읽는 대화는 최근 200개 항목이라 그보다 오래된 보고는 안 함)</div>
           <div class="down">↓</div>
           <div class="node">동시 2개 · 끝나면 진행을 지우고 마지막 점검 시각만 남김 · 대화 세션은 띄우지도 말 걸지도 않음</div>
         </div>
@@ -362,7 +362,8 @@
         <ul>
           <li>판정: 그 에이전트의 다음 턴이 끝남 · 답장/내리기</li>
           <li>내가 할 일: 했음(에이전트에게 알림) · 내리기</li>
-          <li>보고: 막힌 보고·어긋난 보고는 사람이 확인함 · 완료 보고는 코디네이터가 verified</li>
+          <li>막힌 보고: 사람이 확인함 · 같은 에이전트의 새 보고 · 보고 뒤 받은 메시지로 일하고 정상으로 끝난 턴</li>
+          <li>어긋난 보고: 사람이 확인함 · 완료 보고는 코디네이터가 verified 면 닫음</li>
           <li>에이전트·워크스페이스 archive → 관련 카드 정리</li>
         </ul>
       </div>
@@ -387,11 +388,53 @@
         </ul>
       </div>
       <div class="rule">
+        <h4>질문 창 답과 결정 번호</h4>
+        <ul>
+          <li>에이전트는 질문 창의 질문마다 그 질문이 정하는 결정 번호를 적음 (예: <code>#12</code>)</li>
+          <li>창의 답은 질문에 적힌 번호의 결정에만 남음. 어느 질문에도 없는 결정은 카드에 남음</li>
+          <li>어떤 질문도 기다리는 결정 번호를 적지 않으면 기다리는 결정 모두에 남음</li>
+          <li>질문 창 답에는 사진을 붙일 수 없음 (클립 대신 안내 한 줄)</li>
+        </ul>
+      </div>
+      <div class="rule">
+        <h4>질문하기 · 에러 카드</h4>
+        <ul>
+          <li><code>질문하기</code>: 결정 전에 에이전트에게 물음. 에이전트는 답하고 결정을 다시 물음. 문답은 카드에 남음</li>
+          <li>에러 카드: 요약이나 에러 첫 줄이 제목, 같은 배경 줄, 원문은 접힘</li>
+          <li>지시 칸을 비우면 <code>이어서 하라고 보내기</code> (같은 에러가 다시 나면 멈추고 무엇이 실패했는지 말하라고 함)</li>
+        </ul>
+      </div>
+      <div class="rule">
+        <h4>사진</h4>
+        <ul>
+          <li>에이전트에게 메시지로 가는 입력칸 모두: 결정 답 · 질문하기 · 추천 답장 · 에러 지시 · 추가 요청 · 되돌리기 · 바꿔서 다시 · 했음 메모 · 코디네이터에게 보내기</li>
+          <li>붙여넣기 · 끌어놓기 · 클립 버튼. 4장, 장당 5MiB, 합계 12MiB, PNG · JPEG · WebP</li>
+          <li>보낸 뒤 상태 파일에서 지우고 기록에는 장수만 남김. 모바일 앱은 사진을 받지 않음</li>
+        </ul>
+      </div>
+      <div class="rule">
+        <h4>Markdown</h4>
+        <ul>
+          <li>에이전트·모델이 쓴 글(질문과 선택지, 제안, 가정, 근거, 요약, 문답, 보고, 할 일)은 Markdown 으로 그림: 목록 · 표 · 코드 · 굵게 · 링크</li>
+          <li>폰에서는 표를 <code>머리: 값</code> 줄로 쌓음</li>
+          <li>접힌 글과 진행 현황의 마지막 답 미리보기는 기호 없이 (<code>**</code>, <code>|</code>, 백틱이 안 보임)</li>
+          <li>에러 원문과 명령은 코드 상자에 쓴 그대로</li>
+        </ul>
+      </div>
+      <div class="rule">
+        <h4>화면</h4>
+        <ul>
+          <li>인박스: 위에 코디네이터 줄(세션 점검 · 코디네이터에게 보내기 · 코디네이터 열기), 아래 세 구역과 대신 답한 사실</li>
+          <li>진행 현황: 이 host 의 모든 에이전트. 행은 워크스페이스, 열은 내 결정 필요 · 확인 필요 · 작업 중 · 대기. <code>결정과 변경</code> · <code>추가 요청</code></li>
+          <li>추가 요청: 바쁜 에이전트에게 보낼 요청(보내기 전 취소), 에이전트 제안(요청으로 보내기 · 버리기), 보낸 요청</li>
+        </ul>
+      </div>
+      <div class="rule">
         <h4>설정</h4>
         <ul>
           <li>지켜볼 프로젝트 (비면 아무것도 안 바꿈)</li>
-          <li>요약 켜기/끄기 · 요약 모델 (haiku)</li>
-          <li>코디네이터 모델 (sonnet, 턴마다 도는 코디네이터 · 세션 점검 · 대화 세션)</li>
+          <li>요약 켜기/끄기 · 요약 모델 (기본 haiku) · 추론 강도</li>
+          <li>코디네이터 모델 (기본 sonnet, 턴마다 도는 코디네이터 · 세션 점검 · 대화 세션) · 추론 강도</li>
           <li>언어 · 글자 크기</li>
         </ul>
       </div>
