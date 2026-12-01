@@ -17,7 +17,6 @@ import { useCoordinatorState } from "./coordinator-state";
 import { reportBadges } from "./card-badges";
 import { AttachButton, InstructionBox, PhotoComposer, usePhotos } from "./composer";
 import { DiffToggle } from "./decision-view";
-import { useT } from "./i18n";
 import { Markdown, MarkdownLines } from "./markdown-view";
 import { type CardAgent, OpenAgentButton, agentHead } from "./permission-cards";
 import { AnswerRow, InboxCard } from "./project-chip";
@@ -39,27 +38,26 @@ export function useCardAgent(agentId: string, workspaceId: string, since: string
 }
 
 /**
- * 인박스 맨 위의 코디네이터 자리. 코디네이터는 사람이 누를 때만 일한다(다이제스트 요청, 메시지). 토큰을 쓰는 시점을 사람이 정하기 위해서다.
- * 세션은 따로 만들게 하지 않는다. 처음 다이제스트를 요청하거나 메시지를 보낼 때 서버가 워크스페이스와 세션을 만든다. 쓰지 않으면 생기지 않는다.
+ * 인박스 맨 위의 코디네이터 자리. 코디네이터는 턴이 끝날 때마다 저절로 돈다. 여기서는 그것을 쉬는 세션 모두에 다시 돌리는 '세션 점검'과,
+ * 코디네이터 대화 세션(메시지, 열기)을 둔다(사용자 결정, 2026-12-01). 대화 세션은 사람이 처음 메시지를 보낼 때 서버가 만든다.
+ * 점검이 도는 동안은 상태의 progress 로 진행 수를 보이고 버튼을 막는다. 누른 직후에는 진행이 아직 오지 않아 요청이 끝날 때까지도 막는다.
  */
 export function CoordinatorBar({ ctx }: { ctx: ViewContext }) {
-  const { language } = useT();
   const { state } = useCoordinatorState();
   const settings = useSettings(coordinatorSettings);
-  const digestCall = useRpc(coordinatorDigestRpc);
+  const checkCall = useRpc(coordinatorDigestRpc);
   const sendCall = useRpc(coordinatorSendRpc);
-  const digest = useMutation({ mutationFn: () => digestCall({ language }) });
+  const check = useMutation({ mutationFn: () => checkCall({}) });
   const send = useMutation({ mutationFn: (input: { text: string; images: MessageImage[] }) => sendCall(input) });
   const [writing, setWriting] = useState(false);
   const agentId = state?.coordinator.agentId ?? null;
   const agent = useAgent(toAgentRef(ctx.hostId, agentId ?? ""), (a) => ({ status: a.status, hostId: a.hostId }));
   const exists = Boolean(agentId && agent);
-  // 코디네이터가 일하는 동안(다이제스트 처리, 사람의 질문에 답하기) 다이제스트를 또 누르면 같은 세션에 두 번 쌓인다. 끝날 때까지 막는다.
-  // 누른 직후에는 세션이 아직 만들어지는 중이라 상태가 늦게 오므로, 요청이 끝날 때까지도 막는다.
-  const busy = digest.isPending || agent?.status === "running" || agent?.status === "initializing";
+  const lastCheck = state?.digest ?? null;
+  const progress = lastCheck?.progress ?? null;
+  const checking = check.isPending || progress !== null;
   const hasProjects = settings.status === "ready" && settings.values.projectIds.length > 0;
-  const lastDigest = state?.digest ?? null;
-  const queued = digest.data?.delivery === "queued" || send.data?.delivery === "queued";
+  const checkLabel = progress ? ctx.t("coordinator.checking", { done: progress.done, total: progress.total }) : checking ? ctx.t("coordinator.checkStarting") : ctx.t("coordinator.check");
   const box = {
     gap: SPACE.lg,
     padding: cardPadding(ctx.compact),
@@ -75,23 +73,24 @@ export function CoordinatorBar({ ctx }: { ctx: ViewContext }) {
     <View style={box}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
         {title}
-        {exists && status ? <Muted text={STATE_KEYS[status] ? ctx.t(`coordinator.state.${status}`) : status} ctx={ctx} /> : null}
+        {/* 대화 세션의 상태다. 제목 옆에 그대로 두면 점검이 도는 것으로 읽혀서 대화 세션이라고 밝힌다. */}
+        {exists && status ? <Muted text={ctx.t("coordinator.chatState", { state: STATE_KEYS[status] ? ctx.t(`coordinator.state.${status}`) : status })} ctx={ctx} /> : null}
         <View style={{ flex: 1 }} />
-        <Muted text={lastDigest ? ctx.t("coordinator.lastDigest", { ago: formatAgo(lastDigest.at, ctx.now, ctx.t) }) : ctx.t("coordinator.noDigest")} ctx={ctx} />
+        <Muted text={lastCheck ? ctx.t("coordinator.lastCheck", { ago: formatAgo(lastCheck.at, ctx.now, ctx.t) }) : ctx.t("coordinator.noCheck")} ctx={ctx} />
       </View>
-      {/* 처음 보는 사람에게만 무엇을 하는지 설명한다. 세션이 생긴 뒤에는 버튼만 남긴다. */}
+      {/* 처음 보는 사람에게만 무엇을 하는지 설명한다. 대화 세션이 생긴 뒤에는 버튼만 남긴다. */}
       {exists ? null : (
         <Text style={{ color: ctx.theme.colors.foregroundMuted, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") }}>{ctx.t("coordinator.intro")}</Text>
       )}
-      {/* 다이제스트만 주 동작이다. 메시지와 세션 열기는 가끔 쓰는 보조 동작이라 강조하지 않는다. */}
+      {/* 세션 점검만 주 동작이다. 메시지와 세션 열기는 가끔 쓰는 보조 동작이라 강조하지 않는다. */}
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
         <CtaButton
-          label={busy ? ctx.t("coordinator.digestRunning") : ctx.t("coordinator.digest")}
-          accessibilityLabel={busy ? ctx.t("coordinator.digestRunning") : `${ctx.t("coordinator.digest")}: ${ctx.t("coordinator.digestHint")}`}
+          label={checkLabel}
+          accessibilityLabel={checking ? checkLabel : `${ctx.t("coordinator.check")}: ${ctx.t("coordinator.checkHint")}`}
           tone="primary"
-          disabled={busy || !hasProjects}
+          disabled={checking || !hasProjects}
           theme={ctx.theme}
-          onPress={() => digest.mutate()}
+          onPress={() => check.mutate()}
         />
         <CtaButton label={writing ? ctx.t("common.closeInstruct") : ctx.t("coordinator.write")} disabled={!hasProjects} theme={ctx.theme} onPress={() => setWriting((value) => !value)} />
         {ctx.navigation && agentId && agent ? (
@@ -109,8 +108,9 @@ export function CoordinatorBar({ ctx }: { ctx: ViewContext }) {
           onSubmit={(text, images) => send.mutateAsync({ text, images }).then(() => setWriting(false))}
         />
       ) : null}
-      {queued ? <Muted text={ctx.t("common.queued")} ctx={ctx} /> : null}
-      <ErrorLine error={digest.error ?? send.error} ctx={ctx} />
+      {check.data?.total === 0 && !checking ? <Muted text={ctx.t("coordinator.nothingToCheck")} ctx={ctx} /> : null}
+      {send.data?.delivery === "queued" ? <Muted text={ctx.t("common.queued")} ctx={ctx} /> : null}
+      <ErrorLine error={check.error ?? send.error} ctx={ctx} />
     </View>
   );
 }

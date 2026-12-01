@@ -175,9 +175,10 @@ export const summarySchema = z.object({
 export type Summary = z.output<typeof summarySchema>;
 
 /**
- * 코디네이터나 질문 찾기가 세션 대화를 읽고 남긴 판정. 세션마다 하나다.
+ * 코디네이터(턴마다, 또는 '세션 점검'에서 도는 일회용 실행, server/judge.ts)가 세션 대화를 읽고 남긴 판정. 세션마다 하나다.
  * question: 사람이 정하거나 답할 일이 있다. 한 문장 질문과 바로 보낼 수 있는 추천 답장(또는 부족한 정보)을 쓴다.
- * idle: 사람이 할 일이 없다. 일을 마쳤다고만 하는 세션도 여기다. 화면에는 보이지 않고, 다음 다이제스트에서 같은 대화를 다시 판정하지 않게 남긴다.
+ * idle: 사람이 할 일이 없다. 일을 마쳤다고만 하는 세션도 여기다. 화면에는 보이지 않지만 남겨서, 코디네이터 대화 세션이 왜 카드가 없는지
+ * 기록으로 답할 수 있게 한다(read_records).
  * evidenceId 는 판정할 때 읽은 대화의 지문이다. 대화가 바뀐 뒤에 쓴 판정은 받지 않는다.
  * '확인할 결과'(review) 판정은 없앴다(사용자 결정, 2026-12-01). 일을 마쳤다는 세션마다 카드가 생겨 '확인 필요'가 넘쳤고, 사람이 되돌리거나
  * 방향을 바꿀 일은 에이전트가 스스로 정한 결정과 대화와 어긋나는 보고뿐이다.
@@ -217,12 +218,12 @@ const storedJudgments = z.preprocess(
 );
 
 /**
- * 질문 찾기가 알아보고 서버가 대신 답하는 사실. 닫힌 목록이다(사용자 결정, 2026-12-01). 여기 없는 것을 묻는 질문은 모두 사람의 질문 카드가 된다.
+ * 코디네이터가 알아보고 서버가 대신 답하는 사실. 닫힌 목록이다(사용자 결정, 2026-12-01). 여기 없는 것을 묻는 질문은 모두 사람의 질문 카드가 된다.
  * - branch: 워크스페이스의 지금 브랜치(Paseo git 정보)
  * - pullRequest: 워크스페이스의 PR. 번호, 상태, 머지, draft, 체크와 실패한 체크 이름, 리뷰 결정(Paseo GitHub 정보)
  * - changedFiles: 워크스페이스가 기준 브랜치에 비해 바꾼 파일(git diff)
  * - fileChangedBy: 지켜보는 프로젝트에서 그 경로의 파일을 바꾼 워크스페이스(워크스페이스마다 git diff)
- * 질문 찾기는 종류와 대상만 고른다. 값과 보낼 글은 서버가 읽어 정해진 틀로 쓴다(server/facts.ts). 모델이 값을 쓰지 않으므로 틀린 값이 가지 않는다.
+ * 코디네이터는 종류와 대상만 고른다. 값과 보낼 글은 서버가 읽어 정해진 틀로 쓴다(server/facts.ts). 모델이 값을 쓰지 않으므로 틀린 값이 가지 않는다.
  */
 export const FACT_KINDS = ["branch", "pullRequest", "changedFiles", "fileChangedBy"] as const;
 export type FactKind = (typeof FACT_KINDS)[number];
@@ -241,7 +242,7 @@ const factPath = z
 const workspaceFact = <K extends FactKind>(kind: K) => z.object({ kind: z.literal(kind), workspaceId: z.string().min(1) });
 
 /**
- * 사실의 종류와 대상. 질문 찾기의 출력과 상태 파일의 기록이 같은 모양을 쓴다. 질문 찾기에 주는 JSON schema 가 anyOf 로 나가도록
+ * 사실의 종류와 대상. 코디네이터의 출력과 상태 파일의 기록이 같은 모양을 쓴다. 코디네이터에 주는 JSON schema 가 anyOf 로 나가도록
  * discriminatedUnion(oneOf 로 나간다) 대신 union 으로 둔다. anyOf 를 받는 provider 가 더 많다.
  */
 export const factTargetSchema = z.union([
@@ -279,11 +280,15 @@ const storedFacts = z.preprocess(
 /**
  * 에이전트가 report_work 로 남긴 작업 보고. 일을 마쳤거나 더 갈 수 없을 때 한 번 쓴다.
  * blocked: 에이전트가 사람 없이 더 갈 수 없다. 사람이 닫을 때까지 '내 결정 필요'에 카드로 남는다. 코디네이터는 검토하지 않는다.
- * done: 카드를 만들지 않는다. 코디네이터가 다이제스트에서 대화와 대조해 verified(근거 확인, 닫음) 또는 needsPerson(보고가 대화와 어긋남,
- * 에이전트가 잘못된 길에 있을 수 있음)으로 검토하고, needsPerson 이면 '확인 필요'에 오른다.
+ * done: 카드를 만들지 않는다. 보고를 남긴 턴이 끝나면 코디네이터가 그 턴의 대화와 대조해 verified(대화가 보고를 뒷받침함, 닫음) 또는
+ * needsPerson(보고가 대화와 어긋남, 에이전트가 잘못된 길에 있을 수 있음)으로 검토하고, needsPerson 이면 '확인 필요'에 오른다.
+ * 예전에는 사람이 다이제스트를 누를 때만 검토해서 79건 중 2건만 검토됐다(사용자 결정, 2026-12-01: 턴마다 검토).
  * 예전에는 모든 보고가 닫을 때까지 '확인 필요' 카드였는데, 일을 마칠 때마다 쌓여(76건) 사람이 정말 봐야 할 것이 묻혔다(사용자 결정, 2026-12-01).
  */
 export const REPORT_STATUSES = ["done", "blocked"] as const;
+
+/** 코디네이터의 완료 보고 검토. verified 는 보고를 닫고, needsPerson 은 메모와 함께 '확인 필요'에 올린다. */
+export const REVIEW_VERDICTS = ["verified", "needsPerson"] as const;
 
 export const reportInputSchema = z.object({
   status: z.enum(REPORT_STATUSES),
@@ -305,7 +310,7 @@ export const reportSchema = reportInputSchema.extend({
   workspaceId: z.string(),
   projectId: z.string().nullable(),
   at: z.string(),
-  review: z.object({ verdict: z.enum(["verified", "needsPerson"]), note: z.string().nullable(), at: z.string() }).nullable().default(null),
+  review: z.object({ verdict: z.enum(REVIEW_VERDICTS), note: z.string().nullable(), at: z.string() }).nullable().default(null),
   /** 코디네이터가 verified 로 닫았거나 사람이 확인했다. */
   closed: z.boolean().default(false),
   callId: z.string().nullable().default(null),
@@ -315,7 +320,7 @@ export type Report = z.output<typeof reportSchema>;
 /**
  * 사람이 직접 해야 할 일: 명령 실행, secret 등록, 외부 업체에 계정 요청처럼 에이전트가 할 수 없어 사람에게 맡긴 것.
  * 에이전트는 이런 일을 메시지 중간에 적고 계속 일하기도 한다. 그러면 멈춘 결정도 질문도 아니라 카드가 생기지 않고, 다음 메시지에 묻힌다.
- * 에이전트가 request_action 으로 남기거나(source agent), 질문 찾기가 턴 끝 메시지에서 뽑는다(source judge).
+ * 에이전트가 request_action 으로 남기거나(source agent), 코디네이터가 턴 끝 메시지에서 뽑는다(source judge).
  * 에이전트는 기다리지 않고 진행하므로 인박스의 '내가 할 일'에 따로 둔다. 예전에는 '확인 필요'에 섞여, 에이전트가 스스로 정한 결정을
  * 확인하는 자리가 할 일로 덮였다(사용자 결정, 2026-12-01). 사람이 '했음'을 누르면 닫고 에이전트에게 알린다.
  */
@@ -344,22 +349,29 @@ export const todoSchema = todoInputSchema.extend({
   note: z.string().nullable().default(null),
   closedAt: z.string().nullable().default(null),
   callId: z.string().nullable().default(null),
-  /** 질문 찾기가 뽑은 에이전트 메시지의 지문. 같은 메시지를 다시 판정해도 두 번 뽑지 않는다. */
+  /** 코디네이터가 뽑은 에이전트 메시지의 지문. 같은 메시지를 다시 판정해도 두 번 뽑지 않는다. */
   messageKey: z.string().nullable().default(null),
 });
 export type Todo = z.output<typeof todoSchema>;
 
-/** 상주 코디네이터. 워크스페이스는 요약 에이전트도 쓰므로 코디네이터 세션보다 먼저 생길 수 있다. */
+/** 코디네이터 워크스페이스와 대화 세션. 워크스페이스는 요약과 턴마다 도는 코디네이터도 쓰므로 대화 세션보다 먼저 생길 수 있다. */
 export const coordinatorSchema = z.object({
   workspaceId: z.string().nullable().default(null),
   agentId: z.string().nullable().default(null),
 });
 
 /**
- * 사람이 마지막으로 누른 다이제스트. 화면의 '마지막 다이제스트'에 쓴다. 예전에는 사실 질문 대답(answer_fact)을 이 주기 안에서만 받으려고
- * cycleId 와 코디네이터 id 도 남겼는데, answer_fact 를 빼면서(사용자 결정, 2026-12-01) 필요 없어졌다. 예전 상태 파일의 그 칸은 스키마가 버린다.
+ * 사람이 마지막으로 누른 '세션 점검'(예전 이름 다이제스트, 상태 파일과 RPC 의 이름은 그대로 둔다). at 은 누른 때이고 화면의 '마지막 점검'에
+ * 쓴다. progress 는 점검이 도는 동안만 있다: 점검할 것(쉬는 세션과 검토 전 완료 보고)의 수와 끝낸 수. 화면은 이것으로 진행을 보이고 버튼을
+ * 막는다. 플러그인이 점검 도중 다시 시작되면 그 점검은 끝나지 않으므로 읽을 때 지운다(store.ts 의 interrupted).
+ * 예전에는 사실 질문 대답(answer_fact)을 이 주기 안에서만 받으려고 cycleId 와 코디네이터 id 도 남겼는데, answer_fact 를 빼면서(사용자 결정,
+ * 2026-12-01) 필요 없어졌다. 예전 상태 파일의 그 칸은 스키마가 버린다.
  */
-export const digestSchema = z.object({ at: z.string() });
+export const digestSchema = z.object({
+  at: z.string(),
+  progress: z.object({ done: z.number().int().nonnegative(), total: z.number().int().positive() }).nullable().default(null),
+});
+export type Digest = z.output<typeof digestSchema>;
 
 /**
  * requestId 가 있으면 추가 요청이다. 보내면 그 요청이 sent 가 되고, 받기 전에 취소하면 여기서 뺀다.
@@ -488,16 +500,17 @@ export const dismissRequestRpc = defineRpc({
 });
 
 /**
- * 다이제스트를 요청한다. 코디네이터가 관리 세션을 읽고 판정하고, 보고를 검토한다. 사람이 누를 때만 돈다.
- * 코디네이터 세션이 없으면 이때 만든다. 코디네이터가 일하는 중이면 그 턴이 끝난 뒤 받는다.
+ * '세션 점검'을 시작한다(이름은 예전 다이제스트 그대로). 턴마다 도는 코디네이터를 쉬는 관리 세션 모두에 다시 돌리고, 검토 전 완료 보고를
+ * 모두 검토한다. 대화 세션은 띄우지도 말을 걸지도 않는다. 시작하면 바로 점검할 것의 수를 돌려주고, 진행은 상태의 digest.progress 로 보인다.
+ * 이미 점검 중이면 coordinatorBusy 로 거절한다.
  */
 export const coordinatorDigestRpc = defineRpc({
   name: "coordinator.digest",
-  input: z.object({ language }),
-  output: z.object({ delivery: z.enum(["sent", "queued"]) }),
+  input: z.object({}),
+  output: z.object({ total: z.number().int().nonnegative() }),
 });
 
-/** 코디네이터에게 사람이 쓴 말을 보낸다. 세션이 없으면 이때 만든다. */
+/** 코디네이터 대화 세션에 사람이 쓴 말을 보낸다. 세션이 없으면 이때 만든다. */
 export const coordinatorSendRpc = defineRpc({
   name: "coordinator.send",
   input: z.object({ text: z.string().trim().min(1), images: imagesSchema }),
@@ -685,6 +698,11 @@ export function blockedReports(state: CoordinatorState): Report[] {
  * 코디네이터가 대화와 맞지 않는다고 본 완료 보고. '확인 필요'의 카드다. 검토하지 않은 완료 보고는 카드가 아니다.
  * 막힌 보고는 needsPerson 이어도 '내 결정 필요'에 이미 있으므로 뺀다(예전에는 코디네이터가 막힌 보고도 검토했다).
  */
+/** 코디네이터가 아직 검토하지 않은 열린 완료 보고. 막힌 보고는 이미 사람을 기다리므로 검토하지 않는다(사용자 결정, 2026-12-01). */
+export function awaitsReview(report: Report): boolean {
+  return !report.closed && report.status === "done" && !report.review;
+}
+
 export function isNeedsPersonReport(report: Report): boolean {
   return !report.closed && report.status === "done" && report.review?.verdict === "needsPerson";
 }

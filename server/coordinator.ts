@@ -70,18 +70,6 @@ You are the coordinator for the coding agents in the projects the user chose in 
 Write question, recommendation, reason, needsInput, options and note in ${languageName(language)}. Keep code identifiers, file paths, commands and quoted output as they are.`;
 }
 
-/**
- * 사람이 누른 다이제스트. 코디네이터는 이 메시지를 받을 때만 판정하고 검토한다.
- * 사실 질문에 대신 답하던 answer_fact 는 뺐다(사용자 결정, 2026-12-01). 사람이 누를 때만 돌아서 한 번도 쓰이지 않았고, 대답 글을 모델이
- * 직접 써서 틀린 값이 에이전트에게 갈 수 있었다. 이제 질문 찾기가 사실 질문을 알아보고, 값은 서버가 읽어 정해진 틀로 쓴다(server/facts.ts).
- */
-export function digestPrompt(): string {
-  return `Digest requested by the user.
-1. Call ${REVIEW_REPORTS_TOOL} without input and review each open report.
-2. Call ${READ_SESSIONS_TOOL} without input, read every session marked needsJudgment, and record a judgment for each.
-Do not send messages to agents. Reply with a short summary when done.`;
-}
-
 export type Snapshot = NonNullable<Awaited<ReturnType<ReturnType<PaseoApi["agents"]["ref"]>["refresh"]>>>["agent"];
 
 /**
@@ -137,29 +125,6 @@ export class CoordinatorHome {
       this.creatingAgent = null;
     });
     return this.creatingAgent;
-  }
-
-  /**
-   * 다이제스트용 새 세션. 이전 세션을 archive 하고 새로 띄운다. 다이제스트는 이전 대화가 필요 없고(지난 판정·검토는 상태 파일에 있다),
-   * 한 세션을 계속 쓰면 다이제스트마다 여러 세션의 대화가 쌓여 압축되면서 낡은 내용이 판정을 흐린다.
-   * 이전 세션이 아직 일하는 중(앞 다이제스트를 처리 중이거나 사람의 질문에 답하는 중)이면 끊지 않고 거절한다. 그대로 받으면 같은 세션에
-   * 다이제스트가 두 번 쌓인다. 화면은 이 동안 버튼을 막지만, 다른 기기에서 누를 수 있어서 서버에서도 막는다.
-   */
-  async freshAgent(paseo: PaseoApi, settings: CoordinatorSettings, language: Language | null): Promise<string> {
-    const known = (await this.store.read()).coordinator.agentId;
-    if (known) {
-      const snapshot = await paseo.agents.ref(known).refresh();
-      if (snapshot && !snapshot.agent.archivedAt) {
-        if (snapshot.agent.status === "running" || snapshot.agent.status === "initializing") {
-          throw new CoordinatorError("coordinatorBusy", "The coordinator is still working. Request the digest again when it is done.");
-        }
-        await this.store.update((state) =>
-          state.coordinator.agentId === known ? { state: { ...state, coordinator: { ...state.coordinator, agentId: null } }, result: undefined } : { state, result: undefined },
-        );
-        await paseo.agents.ref(known).archive().catch((error) => console.error("[coordinator] could not archive the previous coordinator session", error));
-      }
-    }
-    return this.agent(paseo, settings, language);
   }
 
   private async createAgent(paseo: PaseoApi, settings: CoordinatorSettings, language: Language | null): Promise<string> {
@@ -382,13 +347,6 @@ export function coordinatorTools(deps: CoordinatorDeps) {
   });
 
   return [read, judge, review];
-}
-
-/** 사람이 다이제스트를 눌렀다. 새 세션에 보낸다. 이전 코디네이터가 일하는 중이면 거절한다. 누른 때는 화면의 '마지막 다이제스트'에 보인다. */
-export async function requestDigest(paseo: PaseoApi, deps: CoordinatorDeps, home: CoordinatorHome, language: Language | null) {
-  const agentId = await home.freshAgent(paseo, await deps.readSettings(), language);
-  await deps.store.update((state) => ({ state: { ...state, digest: { at: new Date().toISOString() } }, result: undefined }));
-  return { delivery: await sendToCoordinator(paseo, deps.outbox, agentId, digestPrompt()) };
 }
 
 /**

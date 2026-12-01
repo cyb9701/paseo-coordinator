@@ -51,7 +51,7 @@ function trim(state: CoordinatorState): CoordinatorState {
     questionWindows: keep(state.questionWindows, MAX_QUESTION_WINDOWS, (item) => item.outcome === null),
     facts: keep(state.facts, MAX_FACTS, () => false),
     // 카드인 보고(막힘, 코디네이터가 needsPerson 으로 본 것)만 남긴다. 검토하지 않은 완료 보고는 카드가 아니고 사람이 닫을 수도 없어서,
-    // 남겨 두면 다이제스트를 누르지 않는 동안 끝없이 쌓인다(사용자 결정, 2026-12-01).
+    // 남겨 두면 검토가 실패한 보고가 끝없이 쌓인다(사용자 결정, 2026-12-01).
     reports: keep(state.reports, MAX_REPORTS, (item) => isBlockedReport(item) || isNeedsPersonReport(item)),
     judgments: keep(state.judgments, MAX_JUDGMENTS, (item) => item.kind !== "idle"),
     todos: keep(state.todos, MAX_TODOS, (item) => item.status === "open"),
@@ -130,16 +130,20 @@ export class StateStore {
 }
 
 /**
- * 플러그인이 다시 시작되면 돌던 요약은 끝나지 않는다. running 으로 남으면 같은 결정을 다시 요약하지 않고, 카드에도 다시 요청할 버튼이
- * 보이지 않아 영영 막힌다. 읽을 때 실패로 바꿔 다시 요청할 수 있게 한다.
+ * 플러그인이 다시 시작되면 돌던 요약과 세션 점검은 끝나지 않는다. 요약이 running 으로 남으면 같은 결정을 다시 요약하지 않고, 카드에도 다시
+ * 요청할 버튼이 보이지 않아 영영 막힌다. 읽을 때 실패로 바꿔 다시 요청할 수 있게 한다. 점검의 진행이 남으면 화면이 '점검 중'으로 버튼을 막은
+ * 채 남으므로 지운다. 점검을 거절하는 것은 메모리의 표시라 다시 시작하면 이미 풀려 있다.
  */
 function interrupted(state: CoordinatorState): CoordinatorState {
-  if (!state.summaries.some((item) => item.status === "running")) return state;
+  const summaries = state.summaries.some((item) => item.status === "running");
+  const checking = Boolean(state.digest?.progress);
+  if (!summaries && !checking) return state;
   return {
     ...state,
     summaries: state.summaries.map((item) =>
       item.status === "running" ? { ...item, status: "failed" as const, error: "The plugin restarted before the summary finished." } : item,
     ),
+    digest: state.digest && checking ? { ...state.digest, progress: null } : state.digest,
   };
 }
 

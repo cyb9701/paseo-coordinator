@@ -25,7 +25,7 @@ import {
 import { type CoordinatorSettings, type Language, coordinatorSettings, outputLanguage } from "./shared/settings";
 import { AGENT_TOOL_NAMES, PLUGIN_MCP_PREFIX, agentInstructions, closeAnsweredBlockedReports, decisionTools, handOverDecisions, isPluginTool, parentOf } from "./server/agent-tools";
 import { Actions, answerFromQuestion } from "./server/actions";
-import { COORDINATOR_TOOL_NAMES, CoordinatorHome, coordinatorCharter, coordinatorTools, isCoordinatorAgent, requestDigest, sendToCoordinator } from "./server/coordinator";
+import { COORDINATOR_TOOL_NAMES, CoordinatorHome, coordinatorCharter, coordinatorTools, isCoordinatorAgent, sendToCoordinator } from "./server/coordinator";
 import { AgentGoneError, Outbox, screenState } from "./server/outbox";
 import type { PaseoApi } from "./server/paseo-api";
 import { questionsOf, rememberQuestionWindow, resolveQuestionWindow } from "./server/question-windows";
@@ -176,7 +176,7 @@ export default function contribute(server: PluginServerContext) {
       else await respond({ behavior: "deny", message: `The coordinator only uses its board tools (${COORDINATOR_TOOL_NAMES.join(", ")}). Ask the user for anything else.` });
       return;
     }
-    // 요약·질문 찾기 에이전트는 받은 글만 정리한다. 어떤 도구도 쓰지 않는다.
+    // 요약 에이전트와 턴마다 도는 코디네이터는 받은 글만 정리한다. 어떤 도구도 쓰지 않는다.
     if (isSummarizer(agent) || isJudge(agent)) {
       await respond({ behavior: "deny", message: "You only summarize the text you were given. Answer with the JSON now." });
       return;
@@ -199,9 +199,9 @@ export default function contribute(server: PluginServerContext) {
 
   server.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
     if (agent.background) return;
-    // 아래에서 쌓인 메시지를 보내면 다음 턴이 바로 시작된다. 질문 찾기가 이 턴의 대화만 읽도록 끝난 시각을 먼저 잡는다.
+    // 아래에서 쌓인 메시지를 보내면 다음 턴이 바로 시작된다. 코디네이터가 이 턴의 대화만 읽도록 끝난 시각을 먼저 잡는다.
     const endedAt = new Date().toISOString();
-    // 턴이 끝났으면 대화가 바뀌었다. 코디네이터의 판정은 낡았으니 내리고, 다음 다이제스트에서 다시 판정하게 한다.
+    // 턴이 끝났으면 대화가 바뀌었다. 지난 판정은 낡았으니 내린다. 정상으로 끝난 턴이면 아래에서 코디네이터가 다시 판정한다.
     await store
       .update((state) =>
         state.judgments.some((item) => item.agentId === agent.id)
@@ -210,7 +210,7 @@ export default function contribute(server: PluginServerContext) {
       )
       .catch(logFailure("drop stale judgment"));
     // 막힌 보고 뒤에 메시지를 받고 일해 끝낸 턴이면 그 보고를 닫는다. 쌓인 메시지를 보내기 전에 해야 방금 보낸 메시지로 닫지 않는다.
-    // 아래의 질문 찾기가 닫힌 보고 때문에 이 에이전트를 건너뛰지 않도록 그보다 먼저 한다.
+    // 아래의 코디네이터가 닫힌 보고 때문에 이 에이전트의 판정을 건너뛰지 않도록 그보다 먼저 한다.
     if (outcome.kind === "completed") await closeAnsweredBlockedReports(paseo, store, agent.id).catch(logFailure("close answered blocked reports"));
     if (await hasOpenAsk(agent.id)) {
       await actions.recordAskAnswer(agent.id, await askExchanges(paseo, agent.id, (await store.read()).questionWindows)).catch(logFailure("record ask answer"));
@@ -218,7 +218,7 @@ export default function contribute(server: PluginServerContext) {
     await outbox.flushAfterTurn(paseo, agent.id).catch((error) => {
       if (!(error instanceof AgentGoneError)) logFailure("flush outbox")(error);
     });
-    // 하위 에이전트는 기록·요약·질문 찾기 대상이 아니다. 그 에이전트를 띄운 부모가 처리한다.
+    // 하위 에이전트는 기록·요약·코디네이터 대상이 아니다. 그 에이전트를 띄운 부모가 처리한다.
     if (agent.parentAgentId) return;
     const found = await watchedWorkspace(paseo, agent.workspaceId).catch(() => null);
     if (!found) return;
@@ -229,8 +229,8 @@ export default function contribute(server: PluginServerContext) {
     await summarizer
       .afterTurn(paseo, agent.id, found.entry.id, outcome.kind === "failed", await appLanguage(), found.values)
       .catch(logFailure("summary after turn"));
-    // 질문 찾기 에이전트가 이 턴의 메시지에서 사람에게 맡긴 일을 뽑고, 카드 없이 끝난 턴이면 판정한다. 실패한 턴은 에러 카드가,
-    // 취소한 턴은 사람이 이미 보고 있다.
+    // 코디네이터가 이 턴의 메시지에서 사람에게 맡긴 일을 뽑고, 이 턴에 남긴 완료 보고를 검토하고, 카드 없이 끝난 턴이면 판정한다.
+    // 실패한 턴은 에러 카드가, 취소한 턴은 사람이 이미 보고 있다.
     if (outcome.kind === "completed") autoJudge.request(paseo, agent.id, endedAt);
   });
 
@@ -344,9 +344,11 @@ export default function contribute(server: PluginServerContext) {
     const values = await readSettings();
     return { workspaces: await statuses.read(paseo, values.projectIds, input.force), at: new Date().toISOString() };
   });
-  server.handle(coordinatorDigestRpc, async (input, { paseo }) => {
-    const values = await readSettings();
-    return requestDigest(paseo, coordinatorDeps, home, outputLanguage(values, input.language));
+  // 세션 점검. 몇 분 걸릴 수 있어서 기다리지 않고 점검할 것의 수만 돌려준다. 진행은 상태의 digest.progress 로 화면에 간다.
+  server.handle(coordinatorDigestRpc, async (_input, { paseo }) => {
+    const { total, finished } = await autoJudge.check(paseo);
+    finished.catch(logFailure("session check"));
+    return { total };
   });
   server.handle(coordinatorSendRpc, async (input, { paseo }) => {
     const values = await readSettings();

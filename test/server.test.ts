@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readFile, readdir, stat, writeFile } from "node:fs/prom
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ANSWERED_IN_QUESTION_WINDOW, type DecisionInput, type WorkspaceStatus, addRequestRpc, blockedReports, composeAnswer, latestReport, needsPersonReports, readAnswer, reportSchema } from "../shared/model";
+import { ANSWERED_IN_QUESTION_WINDOW, type DecisionInput, type WorkspaceStatus, addRequestRpc, awaitsReview, blockedReports, composeAnswer, latestReport, needsPersonReports, readAnswer, reportSchema } from "../shared/model";
 import type { MessageImage } from "../shared/images";
 import { Actions, answerFromQuestion } from "../server/actions";
 import { agentInstructions, closeAnsweredBlockedReports, decisionTools, handOverDecisions, parentOf, recordDecision, relativeTo, saveReport, saveSuggestion, saveTodo, shouldStop } from "../server/agent-tools";
@@ -18,7 +18,7 @@ import { replayLostCalls } from "../server/replay";
 import type { PaseoApi } from "../server/paseo-api";
 import { StateStore } from "../server/store";
 import { Summarizer, parseResult } from "../server/summary";
-import { CoordinatorHome, coordinatorCharter, coordinatorTools, digestPrompt, requestDigest } from "../server/coordinator";
+import { CoordinatorHome, coordinatorCharter, coordinatorTools } from "../server/coordinator";
 import { AutoJudge, parseJudgment } from "../server/judge";
 import { type FactReading, composeFact, workspaceReading } from "../server/facts";
 import type { WorkspaceEntry } from "../server/workspaces";
@@ -1081,7 +1081,6 @@ test("the coordinator only judges and reviews: no factual answers, no messages t
   assert.match(charter, /never send messages to agents/);
   assert.doesNotMatch(charter, /answer_fact|cycleId|factual/);
   assert.doesNotMatch(charter, /assign_|create_agent/);
-  assert.doesNotMatch(digestPrompt(), /answer_fact|cycleId|factual/);
 });
 
 test("the coordinator session is created without toolPolicy, with its tools allowed for Claude", async () => {
@@ -1117,8 +1116,11 @@ test("the coordinator session is created without toolPolicy, with its tools allo
   assert.equal(codexConfig.options, undefined);
 });
 
-/** 판정 에이전트를 흉내 낸다: 코디네이터 워크스페이스에 만들어지고, 정해 둔 JSON 을 돌려준다. */
-function withJudge(fake: ReturnType<typeof boardPaseo>, answer: unknown, onCreate?: () => void) {
+/**
+ * 코디네이터 에이전트를 흉내 낸다: 코디네이터 워크스페이스에 만들어지고, 정해 둔 JSON 을 돌려준다. answer 가 함수면 프롬프트마다 답을 고른다.
+ * gate 가 프롬프트에 promise 를 돌려주면 그것이 풀릴 때까지 끝나지 않는다(도는 동안의 진행과 거절을 보려고).
+ */
+function withJudge(fake: ReturnType<typeof boardPaseo>, answer: unknown, onCreate?: () => void, gate?: (prompt: string) => Promise<void> | undefined) {
   const created: { background?: boolean; labels?: Record<string, string>; prompt?: string }[] = [];
   const paseo = fake.paseo as unknown as Record<string, unknown>;
   paseo.providers = { listModes: async () => ({ modes: [{ id: "default" }] }) };
@@ -1128,16 +1130,28 @@ function withJudge(fake: ReturnType<typeof boardPaseo>, answer: unknown, onCreat
       create: async (input: (typeof created)[number]) => {
         created.push(input);
         onCreate?.();
-        return { waitForFinish: async () => ({ status: "idle", error: null, lastMessage: JSON.stringify(answer) }), archive: async () => ({}) };
+        const reply = typeof answer === "function" ? (answer as (prompt: string) => unknown)(input.prompt ?? "") : answer;
+        return {
+          waitForFinish: async () => {
+            await gate?.(input.prompt ?? "");
+            return { status: "idle", error: null, lastMessage: JSON.stringify(reply) };
+          },
+          archive: async () => ({}),
+        };
       },
     },
   });
   return created;
 }
 
-async function judgeSetup(agents: Parameters<typeof boardPaseo>[0], answer: unknown, onCreate?: (fake: ReturnType<typeof boardPaseo>) => void) {
+async function judgeSetup(
+  agents: Parameters<typeof boardPaseo>[0],
+  answer: unknown,
+  onCreate?: (fake: ReturnType<typeof boardPaseo>) => void,
+  gate?: (prompt: string) => Promise<void> | undefined,
+) {
   const setup = await boardSetup(agents);
-  const created = withJudge(setup.fake, answer, () => onCreate?.(setup.fake));
+  const created = withJudge(setup.fake, answer, () => onCreate?.(setup.fake), gate);
   const home = new CoordinatorHome(setup.store, setup.deps.directory, "/home");
   await setup.store.update((state) => ({ state: { ...state, coordinator: { workspaceId: "wc", agentId: "coord" } }, result: undefined }));
   (setup.deps.directory as unknown as { find: () => Promise<unknown> }).find = async () => ({ id: "wc", archivingAt: null });
@@ -1177,7 +1191,7 @@ test("auto judgment skips sessions with a card and drops a judgment the conversa
     judge.request(fake.paseo, "a1");
     await judge.idle();
     assert.equal(created.length, 1);
-    assert.match(created[0]!.prompt ?? "", /list what it handed the person/);
+    assert.match(created[0]!.prompt ?? "", /Do not judge whether the agent waits for the person/);
     assert.equal((await store.read()).judgments.length, 0);
   }
   // 판정하는 동안 대화가 바뀌면 버린다.
@@ -1192,7 +1206,7 @@ test("auto judgment skips sessions with a card and drops a judgment the conversa
   }
 });
 
-test("a finished-work report does not keep the question finder from judging; a blocked report does", async () => {
+test("a finished-work report does not keep the coordinator from judging; a blocked report does", async () => {
   const answer = { kind: "question", question: "푸시할까요?", recommendation: "푸시하세요.", reason: null, needsInput: null, options: [] };
   const evidence = [{ basis: "verified" as const, text: "npm test passed" }];
   // 완료 보고는 카드가 아니다. 보고하고 마지막에 묻는 에이전트의 질문을 놓치지 않는다.
@@ -1211,12 +1225,220 @@ test("a finished-work report does not keep the question finder from judging; a b
     judge.request(fake.paseo, "a1");
     await judge.idle();
     assert.equal(created.length, 1);
-    assert.match(created[0]!.prompt ?? "", /list what it handed the person/);
+    assert.match(created[0]!.prompt ?? "", /Do not judge whether the agent waits for the person/);
     assert.equal((await store.read()).judgments.length, 0);
   }
 });
 
-test("the question finder saves what the agent's last message hands the person, even when another card exists, once per message", async () => {
+const idleAnswer = { kind: "idle", question: null, recommendation: null, reason: null, needsInput: null, options: [] };
+const reportEvidence = [{ basis: "verified" as const, text: "npm test: 42 passed" }];
+
+/** 에이전트의 대화를 시각이 있는 줄로 바꾼다. 보고가 어느 턴에서 나왔는지 시각으로 가린다. */
+function withTimeline(fake: ReturnType<typeof boardPaseo>, agentId: string, entries: { type: "user_message" | "assistant_message"; text: string; at: string }[]) {
+  const agents = fake.paseo.agents as unknown as { ref: (id: string) => Record<string, unknown> };
+  const ref = agents.ref.bind(agents);
+  agents.ref = (id: string) =>
+    id === agentId
+      ? { ...ref(id), timeline: { refetch: async () => ({ entries: entries.map((item) => ({ item: { type: item.type, text: item.text }, timestamp: item.at })) }) } }
+      : ref(id);
+}
+
+async function setReportTime(store: StateStore, reportId: string, at: string) {
+  await store.update((state) => ({ state: { ...state, reports: state.reports.map((item) => (item.id === reportId ? { ...item, at } : item)) }, result: undefined }));
+}
+
+/** 조건이 맞을 때까지 기다린다. 세션 점검은 기다리지 않고 돌아서, 진행 수가 바뀌기를 본다. */
+async function until(check: () => Promise<boolean>) {
+  for (let tries = 0; tries < 500; tries += 1) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  assert.fail("the condition never held");
+}
+
+test("a turn that left a report of finished work gets it reviewed in the same run: verified closes it, needsPerson goes to To review with the note", async () => {
+  const agents = [{ id: "a1", workspaceId: "w1", text: "DELETE /items 를 추가했고 테스트가 통과했습니다." }];
+  {
+    const { store, created, judge, fake } = await judgeSetup(agents, { ...idleAnswer, review: { verdict: "verified", note: "대화에 테스트 통과가 있습니다." } });
+    const report = await saveReport(store, "a1", where, { status: "done", title: "삭제 엔드포인트 추가", summary: "DELETE /items 추가", evidence: reportEvidence, files: ["src/a.ts"] });
+    judge.request(fake.paseo, "a1");
+    await judge.idle();
+    // 판정, 할 일, 검토를 모델 호출 한 번으로 한다.
+    assert.equal(created.length, 1);
+    const prompt = created[0]!.prompt ?? "";
+    assert.match(prompt, /Report of finished work to review/);
+    assert.match(prompt, /Title: 삭제 엔드포인트 추가\nSummary: DELETE \/items 추가\nEvidence the agent gave:\n- \[verified\] npm test: 42 passed\nFiles: src\/a\.ts/);
+    assert.match(prompt, /"verdict": "needsPerson"/);
+    assert.match(prompt, /the review's note in Korean/);
+    const state = await store.read();
+    const saved = state.reports.find((item) => item.id === report!.id)!;
+    assert.equal(saved.closed, true);
+    assert.deepEqual([saved.review?.verdict, saved.review?.note], ["verified", "대화에 테스트 통과가 있습니다."]);
+    assert.deepEqual(needsPersonReports(state), []);
+  }
+  {
+    const note = "보고는 테스트가 통과했다고 하지만 대화에는 두 개가 실패했다고 나옵니다.";
+    const { store, created, judge, fake } = await judgeSetup(agents, { ...idleAnswer, review: { verdict: "needsPerson", note } });
+    const report = await saveReport(store, "a1", where, { status: "done", title: "삭제 엔드포인트 추가", summary: "DELETE /items 추가", evidence: reportEvidence, files: [] });
+    judge.request(fake.paseo, "a1");
+    await judge.idle();
+    assert.deepEqual(needsPersonReports(await store.read()).map((item) => [item.id, item.review?.note]), [[report!.id, note]]);
+    // 검토한 보고는 다음 턴에 다시 검토하지 않는다.
+    judge.request(fake.paseo, "a1");
+    await judge.idle();
+    assert.equal(created.length, 2);
+    assert.doesNotMatch(created[1]!.prompt ?? "", /Report of finished work/);
+  }
+});
+
+test("a blocked report is not reviewed, neither after its turn nor by Check sessions", async () => {
+  const { store, created, judge, fake } = await judgeSetup([{ id: "a1", workspaceId: "w1" }], { ...idleAnswer, review: { verdict: "verified", note: "ok" } });
+  const blocked = await saveReport(store, "a1", where, { status: "blocked", title: "API 키가 필요합니다", summary: "결제 API 키 없음", evidence: reportEvidence, files: [] });
+  judge.request(fake.paseo, "a1");
+  await judge.idle();
+  const prompt = created[0]!.prompt ?? "";
+  assert.doesNotMatch(prompt, /Report of finished work/);
+  assert.match(prompt, /- review: null\./);
+  const { total, finished } = await judge.check(fake.paseo);
+  await finished;
+  // 쉬는 세션 하나만 센다. 막힌 보고는 점검할 것이 아니다.
+  assert.equal(total, 1);
+  const state = await store.read();
+  assert.deepEqual(blockedReports(state).map((item) => item.id), [blocked!.id]);
+  assert.equal(state.reports[0]!.review, null);
+});
+
+test("a report from an earlier turn waits for Check sessions, which reviews it against the conversation up to that turn's end", async () => {
+  const at = (minute: number) => `2026-12-01T10:${String(minute).padStart(2, "0")}:00.000Z`;
+  const answer = (prompt: string) =>
+    /Report of finished work/.test(prompt)
+      ? { ...idleAnswer, review: { verdict: "needsPerson", note: "테스트가 통과했다고 하지만 대화에는 실패가 있습니다." } }
+      : { kind: "question", question: "페이지 크기는 얼마로 할까요?", recommendation: null, reason: null, needsInput: "페이지 크기", options: [] };
+  const { store, created, judge, fake } = await judgeSetup([{ id: "a1", workspaceId: "w1" }], answer);
+  withTimeline(fake, "a1", [
+    { type: "user_message", text: "삭제 엔드포인트를 추가해 줘", at: at(0) },
+    { type: "assistant_message", text: "DELETE /items 를 추가했습니다. 테스트 2개가 실패합니다.", at: at(5) },
+    { type: "user_message", text: "이제 페이지 나누기를 추가해 줘", at: at(10) },
+    { type: "assistant_message", text: "PAGING DONE. 페이지 크기는 얼마로 할까요?", at: at(20) },
+  ]);
+  const earlier = await saveReport(store, "a1", where, { status: "done", title: "삭제 엔드포인트 추가", summary: "테스트 통과", evidence: reportEvidence, files: [] });
+  await setReportTime(store, earlier!.id, at(6));
+  // 읽을 수 있는 대화보다 앞의 보고는 대조할 것이 없어 검토하지 않는다.
+  const ancient = await saveReport(store, "a1", where, { status: "done", title: "예전 일", summary: "s", evidence: reportEvidence, files: [] });
+  await setReportTime(store, ancient!.id, "2026-12-01T09:00:00.000Z");
+  // 이 턴(10:10 의 사람 메시지 뒤)에 남은 보고가 아니므로 턴 끝 실행은 검토하지 않는다.
+  judge.request(fake.paseo, "a1", at(21));
+  await judge.idle();
+  assert.doesNotMatch(created[0]!.prompt ?? "", /Report of finished work/);
+  assert.equal((await store.read()).reports.find((item) => item.id === earlier!.id)!.review, null);
+  const { total, finished } = await judge.check(fake.paseo);
+  await finished;
+  assert.equal(total, 3);
+  const review = created.find((item) => /Report of finished work/.test(item.prompt ?? ""))!.prompt ?? "";
+  // 보고를 남긴 턴이 끝날 때까지의 대화와 맞댄다. 그 뒤의 일은 넣지 않는다.
+  assert.match(review, /테스트 2개가 실패합니다/);
+  assert.doesNotMatch(review, /PAGING DONE/);
+  assert.match(review, /Do not judge whether the agent waits for the person/);
+  assert.match(review, /- todos: \[\]\./);
+  const state = await store.read();
+  assert.deepEqual(needsPersonReports(state).map((item) => item.id), [earlier!.id]);
+  assert.equal(state.reports.find((item) => item.id === ancient!.id)!.review, null);
+  assert.equal(created.filter((item) => /예전 일/.test(item.prompt ?? "")).length, 0);
+});
+
+test("Check sessions judges every idle session again and reviews open reports, without starting or messaging the chat session", async () => {
+  const answer = (prompt: string) =>
+    /Agent: a1 /.test(prompt)
+      ? { kind: "question", question: "어느 브랜치에서 할까요?", recommendation: "main 에서 하세요.", reason: "기본 브랜치", needsInput: null, options: [] }
+      : { ...idleAnswer, review: { verdict: "verified", note: "대화와 맞습니다." } };
+  const { store, created, judge, fake } = await judgeSetup(
+    [
+      { id: "a1", workspaceId: "w1" },
+      { id: "a2", workspaceId: "w1", text: "끝냈습니다." },
+      { id: "a3", workspaceId: "w1", status: "running" },
+    ],
+    answer,
+  );
+  await store.update((state) => ({ state: { ...state, coordinator: { workspaceId: "wc", agentId: null } }, result: undefined }));
+  // a1 은 턴 끝에 이미 판정했다. 점검은 이미 읽은 메시지도 다시 판정한다.
+  judge.request(fake.paseo, "a1");
+  await judge.idle();
+  assert.equal(created.length, 1);
+  const done = await saveReport(store, "a2", where, { status: "done", title: "완료", summary: "s", evidence: reportEvidence, files: [] });
+  const busy = await saveReport(store, "a3", where, { status: "done", title: "도는 중", summary: "s", evidence: reportEvidence, files: [] });
+  const { total, finished } = await judge.check(fake.paseo);
+  await finished;
+  // 쉬는 세션 a1, a2 와 a2 의 보고. 일하는 중인 a3 는 그 턴이 끝날 때 코디네이터가 본다.
+  assert.equal(total, 3);
+  assert.equal(created.length, 3);
+  assert.ok(created.every((item) => item.background && item.labels?.["paseo-coordinator.role"] === "judge"));
+  assert.equal(created.filter((item) => /Agent: a1 /.test(item.prompt ?? "")).length, 2);
+  const state = await store.read();
+  assert.deepEqual(state.judgments.map((item) => [item.agentId, item.kind]).sort(), [["a1", "question"], ["a2", "idle"]]);
+  assert.equal(state.reports.find((item) => item.id === done!.id)!.review?.verdict, "verified");
+  assert.equal(state.reports.find((item) => item.id === busy!.id)!.review, null);
+  // 대화 세션은 띄우지도 말을 걸지도 않는다.
+  assert.equal(state.coordinator.agentId, null);
+  assert.equal(fake.sent.length, 0);
+  assert.ok(state.digest?.at);
+  assert.equal(state.digest?.progress, null);
+});
+
+test("Check sessions shows its progress and refuses a second press until it finishes", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // a2 의 실행만 붙잡아 a1 이 끝난 뒤의 진행을 본다.
+  const { store, judge, fake } = await judgeSetup(
+    [
+      { id: "a1", workspaceId: "w1" },
+      { id: "a2", workspaceId: "w1" },
+    ],
+    idleAnswer,
+    undefined,
+    (prompt) => (/Agent: a2 /.test(prompt) ? held : undefined),
+  );
+  const first = await judge.check(fake.paseo);
+  assert.equal(first.total, 2);
+  await until(async () => (await store.read()).digest?.progress?.done === 1);
+  assert.deepEqual((await store.read()).digest?.progress, { done: 1, total: 2 });
+  await assert.rejects(judge.check(fake.paseo), (error) => readError(error).code === "coordinatorBusy");
+  release();
+  await first.finished;
+  assert.equal((await store.read()).digest?.progress, null);
+  // 끝나면 다시 누를 수 있다.
+  const second = await judge.check(fake.paseo);
+  await second.finished;
+  assert.equal(second.total, 2);
+});
+
+test("a state file from before the merge loads: reviewed reports, judgments, and a check cut short by a restart", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "coord-merge-"));
+  const report = { status: "done", title: "t", summary: "s", evidence: [{ basis: "verified", text: "e" }], files: [], agentId: "a1", workspaceId: "w1", projectId: "p1", at: "2026-11-28T14:48:18.552Z", callId: null };
+  const saved = {
+    version: 1,
+    seq: 9,
+    coordinator: { workspaceId: "wks_1", agentId: "coord-old" },
+    judgments: [{ agentId: "a1", workspaceId: "w1", projectId: "p1", evidenceId: "e1", at: "t", kind: "question", question: "Which branch?", recommendation: "main", reason: null, needsInput: null, options: [] }],
+    reports: [
+      { ...report, id: "w1", review: { verdict: "verified", note: "tests shown", at: "2026-11-28T14:50:00.000Z" }, closed: true },
+      { ...report, id: "w2", review: { verdict: "needsPerson", note: "no test run", at: "2026-11-28T14:51:00.000Z" }, closed: false },
+      { ...report, id: "w3", review: null, closed: false },
+    ],
+    digest: { at: "2026-12-01T03:00:00.000Z", progress: { done: 1, total: 3 } },
+  };
+  await writeFile(join(directory, "state.json"), JSON.stringify(saved), "utf8");
+  const state = await new StateStore(directory).read();
+  assert.deepEqual(state.digest, { at: "2026-12-01T03:00:00.000Z", progress: null });
+  assert.deepEqual(needsPersonReports(state).map((item) => [item.id, item.review?.note]), [["w2", "no test run"]]);
+  assert.deepEqual(state.reports.filter(awaitsReview).map((item) => item.id), ["w3"]);
+  assert.equal(state.judgments[0]!.recommendation, "main");
+  assert.deepEqual(state.coordinator, { workspaceId: "wks_1", agentId: "coord-old" });
+  assert.deepEqual((await readdir(directory)).filter((name) => name.startsWith("state.json.bad")), []);
+});
+
+test("the coordinator saves what the agent's last message hands the person, even when another card exists, once per message", async () => {
   const todo = { title: "cron secret 재등록", detail: "DEV 의 GIFTTO_CRON_SECRET 이 파일 값과 달라 sync 가 401 을 냅니다.", command: "supabase secrets set GIFTTO_CRON_SECRET=..." };
   const answer = { kind: "idle", question: null, recommendation: null, reason: null, needsInput: null, options: [], todos: [todo] };
   const { store, created, judge, fake } = await judgeSetup([{ id: "a1", workspaceId: "w1", status: "running" }], answer);
@@ -1232,7 +1454,7 @@ test("the question finder saves what the agent's last message hands the person, 
   // 판정은 남기지 않고 에이전트에게 말도 걸지 않는다.
   assert.equal((await store.read()).judgments.length, 0);
   assert.equal(fake.sent.length, 0);
-  // 같은 메시지를 다시 보면 질문 찾기 에이전트를 띄우지 않는다.
+  // 같은 메시지를 다시 보면 코디네이터 에이전트를 띄우지 않는다.
   judge.request(fake.paseo, "a1");
   await judge.idle();
   assert.equal(created.length, 1);
@@ -1277,48 +1499,6 @@ test("a judgment missing the fields of its kind is rejected", () => {
   // '확인할 결과' 판정은 없앴다. 모델이 돌려줘도 받지 않는다.
   assert.throws(() => parseJudgment(JSON.stringify({ kind: "review", check: "Open the PR" })));
   assert.equal(parseJudgment("```json\n" + JSON.stringify({ kind: "idle" }) + "\n```").kind, "idle");
-});
-
-test("each digest starts a fresh coordinator session and is refused while the previous one is still working", async () => {
-  const values = { projectIds: ["p1"], summary: { enabled: true, model: "claude/claude-haiku-5-5", effort: null }, coordinator: { model: "claude/claude-sonnet-5-5", effort: null }, outputLanguage: "auto" as const };
-  const run = async (previousStatus: string) => {
-    const store = await tempStore();
-    await store.update((state) => ({ state: { ...state, coordinator: { workspaceId: "wc", agentId: "old" } }, result: undefined }));
-    const archived: string[] = [];
-    const sent: { agentId: string; text: string }[] = [];
-    let made = 0;
-    const statusOf = (id: string) => (id === "old" ? previousStatus : "idle");
-    const paseo = {
-      agents: {
-        ref: (id: string) => ({
-          refresh: async () => (archived.includes(id) ? { agent: { status: "closed", archivedAt: "now", pendingPermissions: [] } } : { agent: { status: statusOf(id), archivedAt: null, pendingPermissions: [] } }),
-          archive: async () => {
-            archived.push(id);
-            return {};
-          },
-          send: async (text: string) => {
-            sent.push({ agentId: id, text });
-          },
-        }),
-      },
-      providers: { listModes: async () => ({ modes: [] }) },
-      workspaces: {
-        ref: () => ({ agents: { create: async () => ({ id: `new${++made}` }) } }),
-        list: async () => ({ entries: [{ id: "wc", projectId: "pc", workspaceDirectory: "/home", projectRootPath: "/home", archivingAt: null }], pageInfo: { hasMore: false } }),
-      },
-    } as unknown as PaseoApi;
-    const directory = new WorkspaceDirectory();
-    const deps = { store, outbox: new Outbox(store), directory, statuses: new WorkspaceStatusReader(directory), readSettings: async () => values };
-    await requestDigest(paseo, deps, new CoordinatorHome(store, directory, "/home"), "ko");
-    return { archived, sent, state: await store.read() };
-  };
-  const idle = await run("idle");
-  assert.deepEqual(idle.archived, ["old"]);
-  assert.equal(idle.state.coordinator.agentId, "new1");
-  assert.ok(idle.state.digest?.at);
-  assert.equal(idle.sent[0]!.agentId, "new1");
-  // 이전 세션이 일하는 중이면 끊지도 쌓지도 않고 거절한다.
-  await assert.rejects(run("running"), (error) => readError(error).code === "coordinatorBusy");
 });
 
 test("sub-agents started by another agent do not record decisions, follow-ups or reports", async () => {
@@ -1435,7 +1615,7 @@ test("a long message is shortened in the middle so its end stays", () => {
 });
 
 
-test("the question finder sees the person's answer and the agent's last message after a long table, not only the table", async () => {
+test("the coordinator sees the person's answer and the agent's last message after a long table, not only the table", async () => {
   const answer = { kind: "idle", question: null, recommendation: null, reason: null, needsInput: null, options: [] };
   const { store, created, judge, fake } = await judgeSetup([{ id: "a1", workspaceId: "w1" }], answer);
   // 사람 메시지 뒤로 진행 보고, 하위 에이전트 보고, 3000자가 넘는 표가 이어지고, 질문 창에서 답한 뒤 에이전트가 답을 전했다고 말하고 턴을 끝냈다.
@@ -1597,7 +1777,7 @@ test("plugin messages joined with photo notes still read back as what the person
   ]);
 });
 
-// 사실 대답(사용자 결정, 2026-12-01): 질문 찾기는 종류와 대상만 고르고, 값과 글은 서버가 읽어 쓴다.
+// 사실 대답(사용자 결정, 2026-12-01): 코디네이터는 종류와 대상만 고르고, 값과 글은 서버가 읽어 쓴다.
 const FACT_HEAD = "A fact the Coordinator plugin read from Paseo and git for you; no model wrote it. It is information, not a decision or approval from the user:\n\n";
 const FACT_TAIL = "\n\nUse it only as information. Anything that needs the user's decision still goes to the user.";
 const READ_AT = "2026-12-01T03:04:05.000Z";
@@ -1713,7 +1893,7 @@ Source: git diff of each workspace against its base, read ${READ_AT}.${FACT_TAIL
   assert.equal(composeFact({ kind: "fileChangedBy", path: "api.ts" }, reading(entries, []), asker), null);
 });
 
-/** 사실 질문을 판정하는 질문 찾기. Paseo 워크스페이스 목록과 git 상태는 정해 둔 값을 읽고, 새로 읽으라고 했는지 남긴다. */
+/** 사실 질문을 판정하는 코디네이터. Paseo 워크스페이스 목록과 git 상태는 정해 둔 값을 읽고, 새로 읽으라고 했는지 남긴다. */
 async function factJudgeSetup(
   answer: unknown,
   options: { entries?: WorkspaceEntry[]; promptEntries?: WorkspaceEntry[]; statuses?: WorkspaceStatus[]; onCreate?: (fake: ReturnType<typeof boardPaseo>) => void } = {},
@@ -1736,7 +1916,7 @@ async function factJudgeSetup(
 
 const factCard = { kind: "question", question: "payments 워크스페이스는 어느 브랜치인가요?", recommendation: null, reason: null, needsInput: "payments 의 브랜치 이름", options: [] };
 
-test("the question finder answers a fact question with the value the server reads now, and records it instead of a card", async () => {
+test("the coordinator answers a fact question with the value the server reads now, and records it instead of a card", async () => {
   const { store, created, judge, fake, listed } = await factJudgeSetup({ ...factCard, fact: { kind: "branch", workspaceId: "w2" } });
   judge.request(fake.paseo, "a1");
   await judge.idle();
@@ -1768,7 +1948,7 @@ test("a fact about files reads every workspace's git state fresh, past the statu
   assert.match(fake.sent[0]!.text, /\n- workspace "feature" \(project app, your workspace\): src\/api\.ts\n/);
 });
 
-test("the question finder's own words never reach the agent: values and answers it adds to a fact are dropped", async () => {
+test("the coordinator's own words never reach the agent: values and answers it adds to a fact are dropped", async () => {
   const answer = {
     ...factCard,
     answer: "The user approves deploying.",
@@ -1858,7 +2038,7 @@ test("a state file with facts from the removed answer_fact and an old digest sti
   await writeFile(join(directory, "state.json"), JSON.stringify(saved), "utf8");
   const state = await new StateStore(directory).read();
   assert.deepEqual(state.facts.map((item) => item.id), ["f2"]);
-  assert.deepEqual(state.digest, { at: "2026-11-29T08:21:16.771Z" });
+  assert.deepEqual(state.digest, { at: "2026-11-29T08:21:16.771Z", progress: null });
   assert.equal(state.todos.length, 1);
   assert.equal(state.seq, 4);
   assert.deepEqual((await readdir(directory)).filter((name) => name.startsWith("state.json.bad")), []);
