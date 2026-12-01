@@ -134,7 +134,7 @@ Below the three sections, "Answered for you" lists the five latest facts the plu
 
 ## Requirements
 
-- Paseo 0.17.4 or later with plugins enabled. Tested on macOS with Claude agents.
+- Paseo 0.18.0 or later with plugins enabled. Tested on macOS with Claude agents.
 - `git` in the watched projects. Pull request state comes from Paseo's GitHub integration; the plugin itself does not call GitHub.
 
 ## Install

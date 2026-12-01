@@ -10,6 +10,6 @@
     "assets/settings.png"
   ],
   "requirements": {
-    "paseo": ">=0.17.4"
+    "paseo": ">=0.18.0"
   }
 }

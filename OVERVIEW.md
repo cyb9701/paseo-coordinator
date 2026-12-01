@@ -35,7 +35,7 @@ The inbox tab counts "Needs my decision", "My tasks" and "To review" together, a
 
 ## Setup
 
-Paseo 0.17.4 or later with plugins enabled. Tested on macOS with Claude agents. Choose the projects to watch in Settings; with none chosen the plugin changes no session.
+Paseo 0.18.0 or later with plugins enabled. Tested on macOS with Claude agents. Choose the projects to watch in Settings; with none chosen the plugin changes no session.
 
 ## What it reads, runs and stores
 
@@ -52,7 +52,7 @@ Paseo 0.17.4 or later with plugins enabled. Tested on macOS with Claude agents. 
 
 - An agent can skip recording a choice. "Not in a decision" lists changed files that no decision covers, so such changes stay visible.
 - The decision tools reach only sessions opened after you watch a project; open sessions pick them up when they reopen.
-- Paseo 0.17.4 has no plugin notifications, so new cards show only in the sidebar badge.
+- Notifications cover new cards that come from the plugin's records: stopped decisions, coordinator questions, blocked reports, your tasks, what to review and suggestions. Permission requests and errors are announced by Paseo's own agent notifications, so the plugin does not send them again. Cards already there when the plugin starts are not announced.
 - Cleaning up workspaces, worktrees or branches is out of scope.
 - When the plugin restarts or updates during a turn, that turn loses its decision tools until the session reopens. Failed `record_decision` and `add_followup` calls are recorded from the agent's history when the turn ends or when the agent next asks a question.
 - Judgments and report reviews by the coordinator come from a model and can be wrong: a card for something the agent did not ask, a missed question, or a report flagged or confirmed wrongly. A report older than the part of the conversation the plugin reads stays unchecked. Signal cards stay the reliable path. The model can also pick the wrong fact or workspace for a factual question; the value the agent gets is still read by the plugin and names the workspace it came from.

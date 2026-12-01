@@ -26,6 +26,7 @@ import { type CoordinatorSettings, type Language, coordinatorSettings, outputLan
 import { AGENT_TOOL_NAMES, PLUGIN_MCP_PREFIX, agentInstructions, closeAnsweredBlockedReports, decisionTools, handOverDecisions, isPluginTool, parentOf } from "./server/agent-tools";
 import { Actions, answerFromQuestion } from "./server/actions";
 import { COORDINATOR_TOOL_NAMES, CoordinatorHome, coordinatorCharter, coordinatorTools, isCoordinatorAgent, sendToCoordinator } from "./server/coordinator";
+import { CardNotifier } from "./server/notify";
 import { AgentGoneError, Outbox, screenState } from "./server/outbox";
 import type { PaseoApi } from "./server/paseo-api";
 import { questionsOf, rememberQuestionWindow, resolveQuestionWindow } from "./server/question-windows";
@@ -369,5 +370,9 @@ export default function contribute(server: PluginServerContext) {
     const [paseo] = liveConnections.keys();
     if (paseo) outbox.flushAll(paseo).catch(logFailure("periodic flush"));
   }, PERIODIC_MS);
-  return () => clearInterval(timer);
+  const stopNotifier = new CardNotifier(store, (input) => server.notifications.send(input)).start();
+  return () => {
+    clearInterval(timer);
+    stopNotifier();
+  };
 }
