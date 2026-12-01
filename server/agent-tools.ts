@@ -1,6 +1,6 @@
 import { type AgentToolContext, defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
-import { type Decision, type DecisionInput, type Report, STOP_KINDS, type Todo, type TodoInput, type WorkRequest, decisionInputSchema, reportInputSchema, todoInputSchema } from "../shared/model";
+import { type Decision, type DecisionInput, type Report, STOP_KINDS, type Todo, type TodoInput, type WorkRequest, decisionInputSchema, isBlockedReport, reportInputSchema, todoInputSchema } from "../shared/model";
 import type { PaseoApi } from "./paseo-api";
 import { type StateStore, nextId } from "./store";
 import type { Language } from "../shared/settings";
@@ -269,7 +269,38 @@ export function relativeTo(cwd: string, file: string): string {
   return trimmed.replace(/^\.\//, "");
 }
 
-/** 작업 보고를 남긴다. callId 가 있으면 같은 호출을 이미 남겼는지 저장하는 자리에서 확인하고, 이미 있으면 null 이다. */
+/**
+ * 이 에이전트의 열린 막힌 보고 중 before(밀리초) 보다 먼저 남긴 것을 닫는다. 막힌 보고는 사람이 '확인함'을 누를 때까지 '내 결정 필요'에
+ * 남고, 그동안 질문 찾기는 카드가 있다고 그 에이전트를 건너뛴다(waitingOnPerson). 에이전트가 답을 받고 다시 일해 끝낸 뒤에도 닫히지 않아,
+ * 이미 풀린 막힘이 카드로 남고 그 뒤의 질문은 카드가 되지 않았다(사용자 결정, 2026-12-01: 다시 보고하거나 새 메시지를 받고 턴을 끝내면 닫는다).
+ * 닫힌 보고도 진행 현황의 에이전트 카드에 마지막 보고로 보인다(latestReport).
+ */
+function closeBlocked(reports: readonly Report[], agentId: string, before = Number.POSITIVE_INFINITY): Report[] {
+  return reports.map((item) => (item.agentId === agentId && isBlockedReport(item) && Date.parse(item.at) < before ? { ...item, closed: true } : item));
+}
+
+/**
+ * 턴이 정상으로 끝났을 때, 그 에이전트가 막힌 보고 뒤에 메시지를 받았으면 그 보고를 닫는다. 메시지를 받고 일해 턴을 끝냈으면 막힘은
+ * 풀렸거나, 아직 막혔다면 에이전트가 다시 보고한다. 받은 때는 Paseo 가 사람 메시지 줄을 남길 때 채우는 lastUserMessageAt 이다. hook
+ * 입력에는 없어서 에이전트를 다시 읽는다. 보고를 남긴 턴은 그 보고보다 먼저 메시지를 받았으므로 닫지 않는다.
+ * 쌓인 메시지를 보내기 전에 불러야 한다. 보낸 뒤에 읽으면 방금 보낸 메시지가 보고보다 늦어, 아직 그 메시지로 일하지 않았는데 닫는다.
+ */
+export async function closeAnsweredBlockedReports(paseo: PaseoApi, store: StateStore, agentId: string): Promise<number> {
+  // 이 hook 은 host 의 모든 에이전트의 턴 끝에 돈다. 열린 막힌 보고가 없으면 에이전트를 읽지 않는다.
+  if (!(await store.read()).reports.some((item) => item.agentId === agentId && isBlockedReport(item))) return 0;
+  const received = Date.parse((await paseo.agents.ref(agentId).refresh())?.agent.lastUserMessageAt ?? "");
+  if (Number.isNaN(received)) return 0;
+  return store.update((state) => {
+    const reports = closeBlocked(state.reports, agentId, received);
+    const closed = reports.filter((item, index) => item !== state.reports[index]).length;
+    return closed ? { state: { ...state, reports }, result: closed } : { state, result: 0 };
+  });
+}
+
+/**
+ * 작업 보고를 남긴다. callId 가 있으면 같은 호출을 이미 남겼는지 저장하는 자리에서 확인하고, 이미 있으면 null 이다.
+ * 같은 에이전트의 열린 막힌 보고는 먼저 닫는다. 다시 보고했으면 앞의 막힘은 풀렸거나 새 보고가 지금 상태를 말한다.
+ */
 export async function saveReport(
   store: StateStore,
   agentId: string,
@@ -293,6 +324,6 @@ export async function saveReport(
       closed: false,
       callId,
     };
-    return { state: { ...next, reports: [...next.reports, report] }, result: report };
+    return { state: { ...next, reports: [...closeBlocked(next.reports, agentId), report] }, result: report };
   });
 }

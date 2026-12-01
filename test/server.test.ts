@@ -6,10 +6,10 @@ import { mkdtemp, mkdir, readFile, readdir, stat, writeFile } from "node:fs/prom
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ANSWERED_IN_QUESTION_WINDOW, type DecisionInput, type WorkspaceStatus, addRequestRpc, blockedReports, composeAnswer, needsPersonReports, readAnswer, reportSchema } from "../shared/model";
+import { ANSWERED_IN_QUESTION_WINDOW, type DecisionInput, type WorkspaceStatus, addRequestRpc, blockedReports, composeAnswer, latestReport, needsPersonReports, readAnswer, reportSchema } from "../shared/model";
 import type { MessageImage } from "../shared/images";
 import { Actions, answerFromQuestion } from "../server/actions";
-import { agentInstructions, decisionTools, handOverDecisions, parentOf, recordDecision, relativeTo, saveReport, saveSuggestion, saveTodo, shouldStop } from "../server/agent-tools";
+import { agentInstructions, closeAnsweredBlockedReports, decisionTools, handOverDecisions, parentOf, recordDecision, relativeTo, saveReport, saveSuggestion, saveTodo, shouldStop } from "../server/agent-tools";
 import { outputLanguage } from "../shared/settings";
 import { readError } from "../shared/errors";
 import { MESSAGE_SEPARATOR, answerMessage, describeSentMessage, askMessage, readSentMessage, redoMessage, requestMessage, revertMessage, todoDoneMessage } from "../shared/messages";
@@ -946,6 +946,57 @@ test("reports: the coordinator reviews only finished work, needsPerson ones go t
   assert.deepEqual(blockedReports(await store.read()), []);
 });
 
+test("a blocked report closes when the same agent reports again, whatever the new status", async () => {
+  const store = await tempStore();
+  const evidence = [{ basis: "verified" as const, text: "t" }];
+  const first = await saveReport(store, "a1", where, { status: "blocked", title: "Need the API key", summary: "s", evidence, files: [] });
+  const other = await saveReport(store, "a2", where, { status: "blocked", title: "Need a login", summary: "s", evidence, files: [] });
+  const second = await saveReport(store, "a1", where, { status: "blocked", title: "Need the DB URL", summary: "s", evidence, files: [] });
+  assert.deepEqual(blockedReports(await store.read()).map((item) => item.id), [other!.id, second!.id]);
+  const done = await saveReport(store, "a1", where, { status: "done", title: "Endpoints added", summary: "s", evidence, files: [] });
+  const state = await store.read();
+  assert.deepEqual(blockedReports(state).map((item) => item.id), [other!.id]);
+  assert.equal(state.reports.find((item) => item.id === first!.id)!.closed, true);
+  assert.equal(latestReport(state, "a1")!.id, done!.id);
+});
+
+test("a blocked report closes when the agent ends a turn after a newer message, not in the turn that reported it", async () => {
+  const store = await tempStore();
+  const evidence = [{ basis: "verified" as const, text: "t" }];
+  let lastUserMessageAt: string | null = null;
+  let reads = 0;
+  const paseo = {
+    agents: {
+      ref: () => ({
+        refresh: async () => {
+          reads += 1;
+          return { agent: { lastUserMessageAt } };
+        },
+      }),
+    },
+  } as unknown as PaseoApi;
+  // 열린 막힌 보고가 없으면 에이전트를 읽지 않는다. 이 hook 은 모든 에이전트의 턴 끝에 돈다.
+  assert.equal(await closeAnsweredBlockedReports(paseo, store, "a1"), 0);
+  assert.equal(reads, 0);
+  const report = await saveReport(store, "a1", where, { status: "blocked", title: "Need the API key", summary: "s", evidence, files: [] });
+  const at = Date.parse(report!.at);
+  // 보고를 남긴 턴: 그 턴의 메시지는 보고보다 먼저 왔다.
+  lastUserMessageAt = new Date(at - 60_000).toISOString();
+  assert.equal(await closeAnsweredBlockedReports(paseo, store, "a1"), 0);
+  assert.deepEqual(blockedReports(await store.read()).map((item) => item.id), [report!.id]);
+  // 받은 메시지가 없는 에이전트도 닫지 않는다.
+  lastUserMessageAt = null;
+  assert.equal(await closeAnsweredBlockedReports(paseo, store, "a1"), 0);
+  // 보고 뒤에 메시지를 받고 일해 턴을 끝냈다.
+  lastUserMessageAt = new Date(at + 60_000).toISOString();
+  assert.equal(await closeAnsweredBlockedReports(paseo, store, "a1"), 1);
+  const state = await store.read();
+  assert.deepEqual(blockedReports(state), []);
+  // 닫힌 보고도 진행 현황의 에이전트 카드에 마지막 보고로 남는다.
+  assert.equal(latestReport(state, "a1")!.id, report!.id);
+  assert.equal(latestReport(state, "a1")!.closed, true);
+});
+
 test("a state file with summaries of the old shape still loads; their before, after and watch-out are dropped", async () => {
   const directory = await mkdtemp(join(tmpdir(), "coord-legacy-"));
   const old = { id: "s1", agentId: "a1", workspaceId: "w1", trigger: "decision", decisionIds: ["d1"], status: "done", at: "t", error: null };
@@ -989,7 +1040,8 @@ test("a state file with judgments of the removed review kind still loads, withou
 test("old reports of finished work the coordinator has not reviewed are trimmed; blocked and needsPerson ones stay", async () => {
   const store = await tempStore();
   const evidence = [{ basis: "verified" as const, text: "t" }];
-  const blocked = await saveReport(store, "a1", where, { status: "blocked", title: "Blocked", summary: "s", evidence, files: [] });
+  // 같은 에이전트가 다시 보고하면 막힌 보고가 닫힌다. 열린 채 남는 막힌 보고는 다른 에이전트의 것이다.
+  const blocked = await saveReport(store, "a2", where, { status: "blocked", title: "Blocked", summary: "s", evidence, files: [] });
   const disputed = await saveReport(store, "a1", where, { status: "done", title: "Disputed", summary: "s", evidence, files: [] });
   await store.update((state) => ({
     state: { ...state, reports: state.reports.map((item) => (item.id === disputed!.id ? { ...item, review: { verdict: "needsPerson" as const, note: null, at: "t" } } : item)) },

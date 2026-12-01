@@ -23,7 +23,7 @@ import {
   type QuestionWindow,
 } from "./shared/model";
 import { type CoordinatorSettings, type Language, coordinatorSettings, outputLanguage } from "./shared/settings";
-import { AGENT_TOOL_NAMES, PLUGIN_MCP_PREFIX, agentInstructions, decisionTools, handOverDecisions, isPluginTool, parentOf } from "./server/agent-tools";
+import { AGENT_TOOL_NAMES, PLUGIN_MCP_PREFIX, agentInstructions, closeAnsweredBlockedReports, decisionTools, handOverDecisions, isPluginTool, parentOf } from "./server/agent-tools";
 import { Actions, answerFromQuestion } from "./server/actions";
 import { COORDINATOR_TOOL_NAMES, CoordinatorHome, coordinatorCharter, coordinatorTools, isCoordinatorAgent, requestDigest, sendToCoordinator } from "./server/coordinator";
 import { AgentGoneError, Outbox, screenState } from "./server/outbox";
@@ -209,6 +209,9 @@ export default function contribute(server: PluginServerContext) {
           : { state, result: undefined },
       )
       .catch(logFailure("drop stale judgment"));
+    // 막힌 보고 뒤에 메시지를 받고 일해 끝낸 턴이면 그 보고를 닫는다. 쌓인 메시지를 보내기 전에 해야 방금 보낸 메시지로 닫지 않는다.
+    // 아래의 질문 찾기가 닫힌 보고 때문에 이 에이전트를 건너뛰지 않도록 그보다 먼저 한다.
+    if (outcome.kind === "completed") await closeAnsweredBlockedReports(paseo, store, agent.id).catch(logFailure("close answered blocked reports"));
     if (await hasOpenAsk(agent.id)) {
       await actions.recordAskAnswer(agent.id, await askExchanges(paseo, agent.id, (await store.read()).questionWindows)).catch(logFailure("record ask answer"));
     }
