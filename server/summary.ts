@@ -264,21 +264,28 @@ export function parseResult(text: string | null) {
   const start = body.indexOf("{");
   const end = body.lastIndexOf("}");
   if (start < 0 || end < start) throw new Error("The summary agent did not return JSON.");
-  return summaryResultSchema.parse(JSON.parse(body.slice(start, end + 1)));
+  const parsed = summaryResultSchema.safeParse(JSON.parse(body.slice(start, end + 1)));
+  if (parsed.success) return parsed.data;
+  // zod 의 기본 메시지는 문제마다 여러 줄인 JSON 이라 카드의 실패 문구로 쓰면 카드를 덮는다. 첫 문제와 개수만 남긴다.
+  const [first] = parsed.error.issues;
+  const more = parsed.error.issues.length > 1 ? ` (+${parsed.error.issues.length - 1} more)` : "";
+  throw new Error(`The summary agent returned JSON in another shape: ${first!.path.join(".")} ${first!.message}${more}`);
 }
 
 /**
  * 요약 모델은 카드 제목과 배경 두세 줄만 쓴다. 배경 줄마다 출처를 붙이고, 자료에 없는 것은 짐작하지 않고 알 수 없다고 쓴다.
  * 선택지마다 뒤에 일어날 일은 모델이 지어 쓰면 안 되고, 주의할 것(가정, 되돌리기 어려움, 겹치는 파일, 실패한 체크)은 카드가 기록에서
  * 모델 없이 만든다(사용자 결정, 2026-12-01). 예전에는 after·watchOut 을 쓰게 해서 결정 하나에 주의만 여덟 줄이 붙었다.
+ * JSON 키 이름은 프롬프트에 그대로 적는다. Paseo 의 Claude 실행은 outputSchema 를 강제하지 않아, 키를 적지 않았을 때 모델이 배경 줄의
+ * 글을 text 대신 line 에 넣어 같은 에이전트의 요약이 거듭 실패했다(2026-12-02).
  */
 const SUMMARY_INSTRUCTIONS = `You prepare a briefing for a person who oversees many coding agents and must now decide or check something in one of them. They have not been watching this agent and read your lines at a glance. Use only the material below. Never guess: when the material does not say something the person needs, say that it is unknown.
 
-Return JSON with:
+Return one JSON object with exactly these keys: {"ask": string, "background": [{"text": string, "source": "request" | "decision" | "conversation" | "unknown", "decision": number | null}]}.
 - ask: the card title: what the person must decide or check now, in one sentence of at most about 80 characters. The card shows the agent's question and its options word for word right below the title, so name what is being decided and refer to decisions by number (such as #12); do not restate what a decision proposes or list the options.
-- background: 2 or 3 lines on what led here, each one short sentence of at most about 100 characters: what the person asked, what the agent has done, and earlier decisions that matter. Give every line the one source it comes from:
+- background: 2 or 3 lines on what led here, each an object whose text is one short sentence of at most about 100 characters: what the person asked, what the agent has done, and earlier decisions that matter. Give every line the one source it comes from:
   - "request": the person's own messages, including the [bracketed] actions and the answers they picked in the agent's question window.
   - "decision": a recorded decision, waiting or earlier; put its number in decision.
   - "conversation": the agent's messages or errors.
   - "unknown": something the person needs to know that the material does not say; write that it is unknown instead of guessing.
-  Set decision to null unless the source is "decision". The card shows the source as a tag before the line, so do not begin the line with it (no "Request:", "Conversation:" or "#12:"). Do not write what happens after each option, and do not list assumptions, work that is hard to undo, files changed in other workspaces or failing checks: the card shows those from the records.`;
+  Set decision to null unless the source is "decision". The card shows the source as a tag before the line, so do not begin the text with it (no "Request:", "Conversation:" or "#12:"). Do not write what happens after each option, and do not list assumptions, work that is hard to undo, files changed in other workspaces or failing checks: the card shows those from the records.`;

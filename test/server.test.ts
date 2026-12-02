@@ -343,6 +343,11 @@ test("summary JSON is parsed even inside a code block", () => {
   // 결정 번호를 빠뜨린 줄도 받는다. 번호 하나 때문에 요약 전체를 버리지 않는다.
   assert.deepEqual(parseResult('{"ask":"a","background":[{"text":"t","source":"unknown"}]}').background, [{ text: "t", source: "unknown", decision: null }]);
   assert.throws(() => parseResult("no json"), /did not return JSON/);
+  // 2026-12-02 요약 모델이 text 대신 line 키를 써서 실패했다. 실패 문구는 카드에 그대로 보이므로 한 줄이어야 한다.
+  assert.throws(
+    () => parseResult('{"ask":"a","background":[{"line":"t","source":"request"},{"line":"u","source":"conversation"}]}'),
+    (error: Error) => !error.message.includes("\n") && /background\.0\.text .*\(\+1 more\)/.test(error.message),
+  );
 });
 
 test("the summary model is asked for a title and sourced background lines only, never per-option outcomes or cautions", async () => {
