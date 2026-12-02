@@ -89,18 +89,20 @@ function answerText(decision: Decision, text: string, ctx: ViewContext): string 
 export function DecisionDetails({ decision, ctx }: { decision: Decision; ctx: ViewContext }) {
   const assumptions = decision.evidence.filter((item) => item.basis === "assumption");
   const verified = decision.evidence.filter((item) => item.basis === "verified");
-  const meta = (color: string) => ({ color, fontSize: ctx.fonts.meta, lineHeight: lineHeight(ctx.fonts.meta, "meta") });
+  // 오른쪽 내용은 모두 본문 크기다. 정한 것만 본문이고 이유·근거·대안이 작은 글이었을 때 한 카드 안에서 크기가 섞여 읽기 어려웠다(사용자 결정, 2026-12-02).
+  // 위계는 왼쪽 라벨(작고 흐림)과 색(가정 노랑, 되돌리기 어려움 빨강)으로 가른다.
+  const body = (color: string) => ({ color, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") });
   // 사람이 쓴 답과 정해진 문구는 그대로 쓴다. 에이전트가 쓴 근거·대안만 Markdown 으로 읽는다.
   const line = (text: string, color = ctx.theme.colors.foreground) => (
-    <Text selectable style={meta(color)}>
+    <Text selectable style={body(color)}>
       {text}
     </Text>
   );
-  const prose = (source: string, lead?: string, color = ctx.theme.colors.foreground) => <Markdown source={source} lead={lead} style={meta(color)} ctx={ctx} />;
+  const prose = (source: string, lead?: string, color = ctx.theme.colors.foreground) => <Markdown source={source} lead={lead} style={body(color)} ctx={ctx} />;
   return (
     <View style={{ gap: SPACE.md }}>
       <Row label={ctx.t("decision.what")} ctx={ctx}>
-        <Markdown source={decision.decision} style={{ color: ctx.theme.colors.foreground, fontSize: ctx.fonts.body, lineHeight: lineHeight(ctx.fonts.body, "body") }} ctx={ctx} />
+        {prose(decision.decision)}
       </Row>
       <Row label={ctx.t("decision.why")} ctx={ctx}>
         {prose(decision.why)}
@@ -117,7 +119,7 @@ export function DecisionDetails({ decision, ctx }: { decision: Decision; ctx: Vi
       </Row>
       {decision.files.length ? (
         <Row label={ctx.t("decision.files")} ctx={ctx}>
-          <Muted text={decision.files.join(", ")} ctx={ctx} />
+          {line(decision.files.join(", "), ctx.theme.colors.foregroundMuted)}
           <DiffToggle workspaceId={decision.workspaceId} files={decision.files} ctx={ctx} />
         </Row>
       ) : null}
