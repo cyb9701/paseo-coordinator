@@ -16,6 +16,7 @@ import { type Block, type Inline, parseInlineMarkdown, parseMarkdown, plainText,
 import { checkPhotos, photoType } from "../client/photos";
 import { openRequestCounts, pickRecipient, requestsByWorkspace } from "../client/requests";
 import { isDestructiveCommand, questionResponse, type PermissionRequest } from "../client/permissions";
+import { WORKTREE_BUTTON_ID, type ButtonHandle, type WorkspaceEntryLike, type WorktreeInfo, createWorktreeButtonSync, folderName, toWorktreeInfo, worktreeLabel } from "../client/worktree-button";
 
 // 화면 로직은 React 없이 시험한다. .tsx 는 이 파일들을 그리기만 한다.
 
@@ -629,4 +630,109 @@ test("a question window answer from the card carries the questions back, like th
   const response = questionResponse(items, { "Retry on failure?": ["No"] }, {}, { questions });
   // 서버는 header 에 적힌 결정 번호로 어느 결정의 답인지 가린다. questions 가 없으면 header 를 볼 수 없다.
   assert.deepEqual(response, { behavior: "allow", updatedInput: { questions, answers: { "Retry on failure?": "No" } } });
+});
+
+function wsEntry(patch: Partial<WorkspaceEntryLike> & { id: string }): WorkspaceEntryLike {
+  return {
+    projectRootPath: "/Users/cyb/projects/app",
+    workspaceDirectory: `/Users/cyb/orca/workspaces/app/${patch.id}`,
+    workspaceKind: "worktree",
+    gitRuntime: { currentBranch: `branch-${patch.id}` },
+    archivingAt: null,
+    ...patch,
+  };
+}
+
+function fakeButtons() {
+  const log: string[] = [];
+  const live = new Map<string, WorktreeInfo>();
+  const register = (info: WorktreeInfo): ButtonHandle => {
+    log.push(`add ${info.id} ${worktreeLabel(info)}`);
+    live.set(info.id, info);
+    return {
+      update: (patch) => log.push(`update ${info.id} ${JSON.stringify(patch)}`),
+      remove: () => {
+        log.push(`remove ${info.id}`);
+        live.delete(info.id);
+      },
+    };
+  };
+  return { log, live, register };
+}
+
+test("worktree label: worktree shows the last folder name, other kinds show local", () => {
+  assert.equal(worktreeLabel({ kind: "worktree", directory: "/Users/cyb/orca/workspaces/goldengoose-supabase/rollout" }), "rollout");
+  assert.equal(worktreeLabel({ kind: "worktree", directory: "/a/b/rollout/" }), "rollout");
+  assert.equal(worktreeLabel({ kind: "worktree", directory: "C:\\work\\trees\\rollout" }), "rollout");
+  for (const kind of ["local_checkout", "checkout", "directory"] as const) {
+    assert.equal(worktreeLabel({ kind, directory: "/Users/cyb/projects/app" }), "local");
+  }
+  assert.equal(folderName("/"), "/");
+});
+
+test("worktree info: reads the same fields as the app snapshot and drops archiving workspaces", () => {
+  assert.deepEqual(toWorktreeInfo(wsEntry({ id: "w1" })), {
+    id: "w1",
+    directory: "/Users/cyb/orca/workspaces/app/w1",
+    branch: "branch-w1",
+    kind: "worktree",
+  });
+  const local = toWorktreeInfo(wsEntry({ id: "w2", workspaceDirectory: undefined, workspaceKind: "local_checkout", gitRuntime: null }));
+  assert.deepEqual(local, { id: "w2", directory: "/Users/cyb/projects/app", branch: null, kind: "local_checkout" });
+  assert.equal(toWorktreeInfo(wsEntry({ id: "w3", archivingAt: "2026-12-10T00:00:00Z" })), null);
+});
+
+test("worktree buttons: one button per workspace, updated in place and removed on archive", () => {
+  const { log, live, register } = fakeButtons();
+  const sync = createWorktreeButtonSync(register);
+  sync.replace([wsEntry({ id: "a" }), wsEntry({ id: "b", workspaceKind: "local_checkout", workspaceDirectory: "/Users/cyb/projects/app" })]);
+  assert.deepEqual(log.splice(0), ["add a a", "add b local"]);
+
+  // 같은 목록을 다시 받으면 아무것도 하지 않는다.
+  sync.replace([wsEntry({ id: "a" }), wsEntry({ id: "b", workspaceKind: "local_checkout", workspaceDirectory: "/Users/cyb/projects/app" })]);
+  assert.deepEqual(log.splice(0), []);
+
+  // 브랜치만 바뀌면 버튼 모양은 그대로이고, 팝오버가 읽는 값만 바뀐다.
+  let notified = 0;
+  const unsubscribe = sync.subscribe(() => (notified += 1));
+  sync.upsert(wsEntry({ id: "a", gitRuntime: { currentBranch: "next" } }));
+  assert.deepEqual(log.splice(0), []);
+  assert.equal(sync.get("a")?.branch, "next");
+  assert.equal(notified, 1);
+
+  // 경로가 바뀌면 label 과 title 을 고친다.
+  sync.upsert(wsEntry({ id: "a", workspaceDirectory: "/Users/cyb/orca/workspaces/app/rollout" }));
+  assert.deepEqual(log.splice(0), ['update a {"label":"rollout","title":"/Users/cyb/orca/workspaces/app/rollout"}']);
+
+  // 새 워크스페이스는 추가하고, 보관을 시작하거나 목록에서 빠지면 지운다.
+  sync.upsert(wsEntry({ id: "c" }));
+  sync.upsert(wsEntry({ id: "c", archivingAt: "2026-12-10T00:00:00Z" }));
+  sync.remove("b");
+  sync.remove("missing");
+  assert.deepEqual(log.splice(0), ["add c c", "remove c", "remove b"]);
+  assert.deepEqual([...live.keys()], ["a"]);
+
+  // 재연결 스냅샷에 없는 버튼은 지운다.
+  sync.replace([wsEntry({ id: "d" })]);
+  assert.deepEqual(log.splice(0), ["add d d", "remove a"]);
+  unsubscribe();
+});
+
+test("worktree buttons: dispose removes every button and ignores later updates", () => {
+  const { log, live, register } = fakeButtons();
+  const sync = createWorktreeButtonSync(register);
+  sync.replace([wsEntry({ id: "a" }), wsEntry({ id: "b" })]);
+  log.splice(0);
+  sync.dispose();
+  assert.deepEqual(log.splice(0).sort(), ["remove a", "remove b"]);
+  assert.equal(live.size, 0);
+  sync.upsert(wsEntry({ id: "c" }));
+  sync.replace([wsEntry({ id: "d" })]);
+  sync.dispose();
+  assert.deepEqual(log, []);
+});
+
+test("worktree button id passes the app's button id check", () => {
+  // Paseo 0.20.2 앱의 requireButtonId 와 같은 식이다. 워크스페이스 id(wks_…)를 넣으면 `_` 때문에 거절됐다.
+  assert.match(WORKTREE_BUTTON_ID, /^[a-z][a-z0-9-]*$/);
 });

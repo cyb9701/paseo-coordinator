@@ -3,6 +3,7 @@ import { defineTranslations, useTranslation } from "@getpaseo/plugin/client";
 // 앱 언어에 따라 영어/한국어로 보인다. Paseo 는 영어 리소스를 필수로 요구하고, 없는 키는 영어로 대신한다.
 const en = {
   app: { title: "Coordinator" },
+  worktree: { path: "Path", branch: "Branch", noBranch: "None", kind: "Kind" },
   tabs: {
     inbox: "Inbox",
     inboxCount: "Inbox {{count}}",
@@ -424,6 +425,7 @@ const en = {
 
 const ko: typeof en = {
   app: { title: "Coordinator" },
+  worktree: { path: "경로", branch: "브랜치", noBranch: "없음", kind: "종류" },
   tabs: {
     inbox: "인박스",
     inboxCount: "인박스 {{count}}",
