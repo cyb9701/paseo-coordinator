@@ -1,17 +1,16 @@
-/// <reference lib="dom" />
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { type ReactNode, useRef, useState } from "react";
-import { Image, Platform, Pressable, Text, View } from "react-native";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Image, Pressable, Text, View } from "react-native";
 import { IMAGE_MIME_TYPES, MAX_IMAGES, type MessageImage } from "../shared/images";
-import { type DraftPhoto, type PhotoError, carriesFiles, checkPhotos, readPhoto, transferredFiles } from "./photos";
+import { type DraftPhoto, type PhotoError, type PhotoFile, checkPhotos, decodePhotoDataUrl } from "./photos";
 import { CONTROL, CtaButton, Muted, RADIUS, SPACE, TextBox, type ViewContext } from "./ui";
+import { canAttachPhotos, pickPhotoFiles, readFileAsDataUrl, watchPhotoDrops } from "./web";
 
-/**
- * 에이전트에게 메시지를 보내는 입력에 사진(스크린샷)을 붙인다. 화면이 어떻게 보이는지는 말보다 사진 한 장이 빠르다. 붙이기는 웹과 데스크톱
- * 앱에서만 한다. 파일 고르기, 붙여 넣기, 끌어 놓기가 모두 DOM 이벤트라 네이티브 앱에는 같은 길이 없어서 그곳에서는 버튼을 숨긴다.
- */
-export function canAttachPhotos(): boolean {
-  return Platform.OS === "web" && typeof document !== "undefined" && typeof FileReader !== "undefined";
+// 에이전트에게 메시지를 보내는 입력에 사진(스크린샷)을 붙인다. 화면이 어떻게 보이는지는 말보다 사진 한 장이 빠르다. 붙이기는 웹과 데스크톱
+// 앱에서만 한다. 파일 고르기, 붙여 넣기, 끌어 놓기는 DOM 이벤트라 client/web.ts 가 맡고, 네이티브 앱에서는 버튼과 안내를 숨긴다.
+
+async function readPhoto(file: PhotoFile): Promise<MessageImage> {
+  return decodePhotoDataUrl(await readFileAsDataUrl(file), file);
 }
 
 export interface PhotoDraft {
@@ -20,7 +19,7 @@ export interface PhotoDraft {
   images: MessageImage[];
   reading: boolean;
   error: PhotoError | null;
-  add(files: readonly File[]): void;
+  add(files: readonly PhotoFile[]): void;
   remove(id: number): void;
   clear(): void;
 }
@@ -37,7 +36,7 @@ export function usePhotos(): PhotoDraft {
     latest.current = next;
     setPhotos(next);
   };
-  const add = (files: readonly File[]) => {
+  const add = (files: readonly PhotoFile[]) => {
     if (busy.current) return;
     const problem = checkPhotos(latest.current, files);
     setError(problem);
@@ -123,82 +122,60 @@ function PhotoStrip({ draft, dragging, ctx }: { draft: PhotoDraft; dragging: boo
  */
 export function PhotoComposer({ draft, ctx, children }: { draft: PhotoDraft; ctx: ViewContext; children: ReactNode }) {
   const [dragging, setDragging] = useState(false);
-  if (!canAttachPhotos()) return <View style={{ gap: SPACE.md }}>{children}</View>;
+  const target = useRef<View>(null);
+  // 리스너는 한 번만 붙이고, 사진은 그때그때의 draft 로 더한다.
+  const add = useRef(draft.add);
+  add.current = draft.add;
+  const enabled = canAttachPhotos();
+  useEffect(() => {
+    if (!enabled) return;
+    return watchPhotoDrops(target.current, { onDragging: setDragging, onFiles: (files) => add.current(files) });
+  }, [enabled]);
+  if (!enabled) return <View style={{ gap: SPACE.md }}>{children}</View>;
   return (
-    <div
-      style={{ display: "flex", flexDirection: "column", gap: SPACE.md, minWidth: 0, borderRadius: RADIUS.md, outline: dragging ? `2px dashed ${ctx.theme.colors.accent}` : undefined, outlineOffset: 4 }}
-      onDragOver={(event) => {
-        if (!carriesFiles(event.dataTransfer)) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "copy";
-        setDragging(true);
-      }}
-      onDragLeave={(event) => {
-        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
-      }}
-      onDrop={(event) => {
-        if (!carriesFiles(event.dataTransfer)) return;
-        // 글 칸 위에 놓아도 브라우저가 파일 이름을 글로 넣거나 파일을 열지 않게 막는다.
-        event.preventDefault();
-        setDragging(false);
-        const files = transferredFiles(event.dataTransfer);
-        if (files.length) draft.add(files);
-      }}
-      onPaste={(event) => {
-        const files = transferredFiles(event.clipboardData);
-        if (!files.length) return;
-        // 스크린샷만 붙여 넣으면 글 칸에 아무것도 들어가지 않게 막는다. 글과 함께 복사한 것이면 글은 그대로 붙는다.
-        if (!Array.from(event.clipboardData.types).includes("text/plain")) event.preventDefault();
-        draft.add(files);
+    <View
+      ref={target}
+      style={{
+        gap: SPACE.md,
+        minWidth: 0,
+        borderRadius: RADIUS.md,
+        outlineStyle: dragging ? "dashed" : undefined,
+        outlineWidth: dragging ? 2 : 0,
+        outlineColor: ctx.theme.colors.accent,
+        outlineOffset: 4,
       }}
     >
       {children}
       <PhotoStrip draft={draft} dragging={dragging} ctx={ctx} />
-    </div>
+    </View>
   );
 }
 
 /** 클립 버튼. 보내는 버튼 옆에 둔다. 사진이 없을 때 카드에 줄을 더하지 않으려고 미리보기와 따로 그린다. */
 export function AttachButton({ draft, ctx, disabled = false }: { draft: PhotoDraft; ctx: ViewContext; disabled?: boolean }) {
-  const input = useRef<HTMLInputElement>(null);
   if (!canAttachPhotos()) return null;
   const blocked = disabled || draft.reading || draft.photos.length >= MAX_IMAGES;
   return (
-    <>
-      <input
-        ref={input}
-        type="file"
-        multiple
-        hidden
-        accept={IMAGE_MIME_TYPES.join(",")}
-        onChange={(event) => {
-          const files = Array.from(event.currentTarget.files ?? []);
-          // 같은 파일을 빼고 다시 고를 때도 change 가 오게 비운다.
-          event.currentTarget.value = "";
-          if (files.length) draft.add(files);
-        }}
-      />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={ctx.t("photos.attach")}
-        accessibilityState={{ disabled: blocked }}
-        disabled={blocked}
-        onPress={() => input.current?.click()}
-        style={({ pressed }) => ({
-          width: CONTROL.md,
-          height: CONTROL.md,
-          alignItems: "center",
-          justifyContent: "center",
-          borderRadius: RADIUS.md,
-          borderWidth: 1,
-          borderColor: ctx.theme.colors.border,
-          backgroundColor: pressed ? ctx.theme.colors.surface1 : ctx.theme.colors.surface2,
-          opacity: blocked ? 0.45 : 1,
-        })}
-      >
-        <Icon name="Paperclip" size={16} color={ctx.theme.colors.foreground} />
-      </Pressable>
-    </>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={ctx.t("photos.attach")}
+      accessibilityState={{ disabled: blocked }}
+      disabled={blocked}
+      onPress={() => pickPhotoFiles(IMAGE_MIME_TYPES.join(","), draft.add)}
+      style={({ pressed }) => ({
+        width: CONTROL.md,
+        height: CONTROL.md,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: RADIUS.md,
+        borderWidth: 1,
+        borderColor: ctx.theme.colors.border,
+        backgroundColor: pressed ? ctx.theme.colors.surface1 : ctx.theme.colors.surface2,
+        opacity: blocked ? 0.45 : 1,
+      })}
+    >
+      <Icon name="Paperclip" size={16} color={ctx.theme.colors.foreground} />
+    </Pressable>
   );
 }
 

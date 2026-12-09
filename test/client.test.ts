@@ -13,7 +13,7 @@ import { mustNotMiss, openSections } from "../client/stopped-brief";
 import { toAgentRef, toWorkspaceRef } from "../client/refs";
 import { breakSentences } from "../client/sentences";
 import { type Block, type Inline, parseInlineMarkdown, parseMarkdown, plainText, previewInline } from "../client/markdown";
-import { checkPhotos, photoType } from "../client/photos";
+import { checkPhotos, decodePhotoDataUrl, photoType } from "../client/photos";
 import { openRequestCounts, pickRecipient, requestsByWorkspace } from "../client/requests";
 import { isDestructiveCommand, questionResponse, type PermissionRequest } from "../client/permissions";
 import { WORKTREE_BUTTON_ID, type ButtonHandle, type WorkspaceEntryLike, type WorktreeInfo, createWorktreeButtonSync, folderName, toWorktreeInfo, worktreeLabel } from "../client/worktree-button";
@@ -735,4 +735,12 @@ test("worktree buttons: dispose removes every button and ignores later updates",
 test("worktree button id passes the app's button id check", () => {
   // Paseo 0.20.2 앱의 requireButtonId 와 같은 식이다. 워크스페이스 id(wks_…)를 넣으면 `_` 때문에 거절됐다.
   assert.match(WORKTREE_BUTTON_ID, /^[a-z][a-z0-9-]*$/);
+});
+
+test("photo data URL: base64 whose length matches the file size is kept, a cut or non-base64 one is refused", () => {
+  const file = { name: "shot.png", type: "image/png", size: 5 };
+  assert.deepEqual(decodePhotoDataUrl("data:image/png;base64,aGVsbG8=", file), { mimeType: "image/png", data: "aGVsbG8=" });
+  assert.throws(() => decodePhotoDataUrl("data:image/png;base64,aGVs", file), /read/);
+  assert.throws(() => decodePhotoDataUrl("data:image/png,hello", file), /read/);
+  assert.throws(() => decodePhotoDataUrl("data:image/gif;base64,aGVsbG8=", { ...file, name: "a.gif", type: "image/gif" }), /format/);
 });
