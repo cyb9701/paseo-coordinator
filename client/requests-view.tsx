@@ -10,7 +10,7 @@ import { toAgentRef, toWorkspaceRef } from "./refs";
 import { isOpenRequest, pickRecipient, requestsByWorkspace } from "./requests";
 import { breakSentences } from "./sentences";
 import { formatAgo } from "./time";
-import { Card, ChoiceBox, CtaButton, ErrorLine, Muted, SectionHeader, TextBox, type ViewContext, SPACE, lineHeight } from "./ui";
+import { CONTENT_MAX_WIDTH, Card, ChoiceBox, CtaButton, ErrorLine, Muted, SectionHeader, TextBox, type ViewContext, SPACE, lineHeight } from "./ui";
 
 /** 이 워크스페이스에서 요청을 받을 수 있는 에이전트. 최근에 일한 순서다. 닫힌 세션과 helper 는 뺀다. */
 function useWorkspaceAgents(workspaceId: string, ctx: ViewContext) {
@@ -218,7 +218,7 @@ export function RequestsView({ ctx }: { ctx: ViewContext }) {
   const order = requestsByWorkspace(state?.requests ?? []);
   const open = order.flatMap(([, items]) => items.filter(isOpenRequest));
   return (
-    <View style={{ gap: SPACE.xl, maxWidth: 880 }}>
+    <View style={{ gap: SPACE.xl, maxWidth: CONTENT_MAX_WIDTH }}>
       <SectionHeader title={ctx.t("requests.title")} count={open.length} hint={ctx.t("requests.hint")} ctx={ctx} />
       <NewRequest ctx={ctx} />
       {order.length === 0 ? <Muted text={ctx.t("requests.empty")} ctx={ctx} /> : null}

@@ -26,6 +26,12 @@ export const SPACE = { xxs: 2, xs: 4, sm: 6, md: 8, lg: 12, xl: 16, xxl: 24 } as
 /** 모서리. 칩과 작은 표시는 sm, 버튼·입력·안쪽 상자는 md, 카드는 lg 다. */
 export const RADIUS = { sm: 6, md: 8, lg: 12 } as const;
 
+/**
+ * 인박스·추가 요청·설정 탭의 최대 폭(px). 카드 본문 한 줄이 너무 길어지면 읽기 어려워서 넓은 화면에서도 이 폭에서 멈춘다.
+ * 사이드바 화면은 이 폭의 내용을 가운데에 둔다(사용자 결정, 2026-12-19). 왼쪽에 붙이면 넓은 화면에서 오른쪽이 비어 보였다.
+ */
+export const CONTENT_MAX_WIDTH = 1040;
+
 /** 누르는 것의 높이. 버튼, 탭, 한 줄 입력 칸이 모두 같은 높이라 한 줄에 놓여도 가지런하다. */
 export const CONTROL = { md: 36 } as const;
 
@@ -472,8 +478,8 @@ function textWidth(text: string, fontSize: number): number {
   return width;
 }
 
-/** 카드 안 글이 쓸 수 있는 대략적인 폭(px). 좁은 화면은 휴대폰 카드, 넓은 화면은 인박스 최대 폭 기준이다. */
-const LINE_WIDTH = { compact: 340, wide: 820 };
+/** 카드 안 글이 쓸 수 있는 대략적인 폭(px). 좁은 화면은 휴대폰 카드, 넓은 화면은 인박스 최대 폭에서 카드 안쪽 여백을 뺀 값이다. */
+const LINE_WIDTH = { compact: 340, wide: CONTENT_MAX_WIDTH - 60 };
 
 /**
  * 접힌 글. lines 줄까지만 보이고, 넘치면 '더 보기'로 펼친다. 말줄임으로 잘린 채 끝나면 중요한 내용을 놓친다.

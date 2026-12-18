@@ -7,7 +7,7 @@ import { Text, View } from "react-native";
 import { type CoordinatorSettings, OUTPUT_LANGUAGES, coordinatorSettings } from "../shared/settings";
 import { DEFAULT_CONTENT_SIZE, DEFAULT_INTERFACE_SIZE, FONT_SIZE_RANGE, displaySettings, useFonts } from "./fonts";
 import type { T } from "./i18n";
-import { ChoiceBox, CtaButton, SPACE, RADIUS } from "./ui";
+import { CONTENT_MAX_WIDTH, ChoiceBox, CtaButton, SPACE, RADIUS } from "./ui";
 
 interface ModelOption {
   /** provider/model. agents.create 와 설정 값이 쓰는 형식이다. */
@@ -202,7 +202,7 @@ export function SettingsView({ theme, hostId, t }: { theme: PluginTheme; hostId:
   };
 
   return (
-    <View style={{ gap: SPACE.xl, maxWidth: 880 }}>
+    <View style={{ gap: SPACE.xl, maxWidth: CONTENT_MAX_WIDTH }}>
       <Text style={{ color: theme.colors.foreground, fontSize: fonts.title, fontWeight: "600" }}>{t("settings.title")}</Text>
 
       <Block title={t("settings.projects")} hint={t("settings.projectsHint")} theme={theme}>

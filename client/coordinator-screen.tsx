@@ -12,7 +12,7 @@ import { ProgressBoard } from "./progress-board";
 import { RequestsView } from "./requests-view";
 import { SettingsView } from "./settings-view";
 import { useNow } from "./time";
-import { CtaButton, TabBar, type ViewContext, SPACE, RADIUS } from "./ui";
+import { CONTENT_MAX_WIDTH, CtaButton, TabBar, type ViewContext, SPACE, RADIUS } from "./ui";
 
 
 type Tab = "inbox" | "progress" | "requests" | "settings";
@@ -52,6 +52,9 @@ function ScreenBody({ theme, layout, host, navigation }: PluginScreenProps) {
   ];
   // 설정은 자주 쓰지 않아서 일하는 탭과 떨어뜨려 오른쪽 끝에 둔다.
   const settingsTab: readonly { key: Tab; label: string }[] = [{ key: "settings", label: t("tabs.settings") }];
+  // 탭 줄은 탭과 관계없이 화면 전체 폭에 둔다. 탭마다 폭이 다르면 탭을 바꿀 때 헤더가 움직인다(사용자 결정, 2026-12-19).
+  // 내용은 CONTENT_MAX_WIDTH 기둥에 넣어 가운데에 둔다. 진행 현황 표는 워크스페이스 열과 네 열이 나란히 서야 해서 폭을 줄이지 않는다(사용자 결정, 2026-12-19).
+  const maxWidth = tab === "progress" ? undefined : CONTENT_MAX_WIDTH;
   return (
     <ScrollView style={{ flex: 1, backgroundColor: theme.colors.surface0 }} contentContainerStyle={{ padding: layout.compact ? 12 : 24, gap: SPACE.xl }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.lg }}>
@@ -59,11 +62,13 @@ function ScreenBody({ theme, layout, host, navigation }: PluginScreenProps) {
         <View style={{ flex: 1 }} />
         <TabBar<Tab> tabs={settingsTab} active={tab} onChange={setTab} theme={theme} />
       </View>
-      <ConnectionBanner ctx={ctx} />
-      {tab === "inbox" ? <InboxView ctx={ctx} /> : null}
-      {tab === "progress" ? <ProgressBoard ctx={ctx} /> : null}
-      {tab === "requests" ? <RequestsView ctx={ctx} /> : null}
-      {tab === "settings" ? <SettingsView theme={theme} hostId={host.id} t={t} /> : null}
+      <View style={{ width: "100%", maxWidth, alignSelf: "center", gap: SPACE.xl }}>
+        <ConnectionBanner ctx={ctx} />
+        {tab === "inbox" ? <InboxView ctx={ctx} /> : null}
+        {tab === "progress" ? <ProgressBoard ctx={ctx} /> : null}
+        {tab === "requests" ? <RequestsView ctx={ctx} /> : null}
+        {tab === "settings" ? <SettingsView theme={theme} hostId={host.id} t={t} /> : null}
+      </View>
     </ScrollView>
   );
 }

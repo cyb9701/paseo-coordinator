@@ -14,7 +14,7 @@ import { useClassifier, usePending } from "./pending-store";
 import { InboxCard } from "./project-chip";
 import { StoppedCard } from "./stopped-card";
 import { WorkspaceReview } from "./workspace-review";
-import { Muted, SPACE, SectionHeader, type ViewContext } from "./ui";
+import { CONTENT_MAX_WIDTH, Muted, SPACE, SectionHeader, type ViewContext } from "./ui";
 
 function oldestFirst(a: PluginAgentSnapshot, b: PluginAgentSnapshot): number {
   return Date.parse(a.lastActivityAt) - Date.parse(b.lastActivityAt);
@@ -107,7 +107,7 @@ export function InboxView({ ctx }: { ctx: ViewContext }) {
     (entry) => entry.at,
   );
   return (
-    <View style={{ gap: SPACE.xxl, maxWidth: 880 }}>
+    <View style={{ gap: SPACE.xxl, maxWidth: CONTENT_MAX_WIDTH }}>
       <CoordinatorBar ctx={ctx} />
       <View style={{ gap: SPACE.lg }}>
         <SectionHeader title={ctx.t("inbox.react")} count={reactCount} hint={ctx.t("inbox.reactHint")} color={ctx.theme.colors.statusDanger} ctx={ctx} />
